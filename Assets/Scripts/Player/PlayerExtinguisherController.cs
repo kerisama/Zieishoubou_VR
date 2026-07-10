@@ -13,7 +13,8 @@ public class PlayerExtinguisherController : MonoBehaviour
     public string extinguisherNameKeyword = "fire_extinguisher";
     public float pickupRange = 3f;
     public float dropDistance = 1f;
-    public float fireRange = 10f;
+    public float fireRange = 6f;
+    public float sprayEffectRange = 9f;
     public LayerMask pickupLayers = Physics.DefaultRaycastLayers;
     public LayerMask targetLayers = Physics.DefaultRaycastLayers;
     public KeyCode dropKey = KeyCode.Z;
@@ -186,15 +187,15 @@ public class PlayerExtinguisherController : MonoBehaviour
         }
 
         Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-        Vector3 endPoint = aimRay.origin + aimRay.direction * fireRange;
+        Vector3 effectEndPoint = aimRay.origin + aimRay.direction * sprayEffectRange;
 
         if (Physics.Raycast(aimRay, out RaycastHit hit, fireRange, targetLayers, QueryTriggerInteraction.Collide))
         {
-            endPoint = hit.point;
+            effectEndPoint = hit.point;
             SendExtinguisherHit(hit.collider);
         }
 
-        ShowSprayLine(endPoint);
+        ShowSprayLine(effectEndPoint);
         ShowSteamEffect(aimRay.direction);
     }
 

@@ -2,12 +2,19 @@ using UnityEngine;
 
 public class FireExtinguishable : MonoBehaviour
 {
-    public float requiredSprayTime = 0.3f;
+    public float requiredSprayTime = 0.15f;
     public bool disableWholeObject = false;
     public bool disableColliders = true;
+    public float minimumScaleRate = 0.1f;
 
+    Vector3 initialScale;
     float sprayedTime;
     bool extinguished;
+
+    void Awake()
+    {
+        initialScale = transform.localScale;
+    }
 
     public void Extinguish()
     {
@@ -27,6 +34,7 @@ public class FireExtinguishable : MonoBehaviour
         }
 
         sprayedTime += Time.deltaTime;
+        UpdateScale();
 
         if (sprayedTime >= requiredSprayTime)
         {
@@ -34,9 +42,18 @@ public class FireExtinguishable : MonoBehaviour
         }
     }
 
+    void UpdateScale()
+    {
+        float duration = Mathf.Max(requiredSprayTime, 0.001f);
+        float progress = Mathf.Clamp01(sprayedTime / duration);
+        float scaleRate = Mathf.Lerp(1f, minimumScaleRate, progress);
+        transform.localScale = initialScale * scaleRate;
+    }
+
     void ExtinguishNow()
     {
         extinguished = true;
+        transform.localScale = initialScale * minimumScaleRate;
 
         ParticleSystem[] particles = GetComponentsInChildren<ParticleSystem>();
         foreach (ParticleSystem particle in particles)
