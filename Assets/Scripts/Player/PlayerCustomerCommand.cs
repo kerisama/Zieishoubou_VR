@@ -12,6 +12,13 @@ public class PlayerCustomerCommand : MonoBehaviour
     public float crosshairLength = 10f;
     public float crosshairGap = 4f;
     public float crosshairThickness = 2f;
+    public Color commandDirectionColor = Color.green;
+    public float commandIndicatorLength = 5f;
+    public float commandIndicatorDuration = 0.6f;
+    public float commandIndicatorWidth = 0.08f;
+
+    LineRenderer commandIndicator;
+    float commandIndicatorEndTime;
 
     void Awake()
     {
@@ -32,6 +39,8 @@ public class PlayerCustomerCommand : MonoBehaviour
         {
             SendCustomerCommand();
         }
+
+        UpdateCommandIndicator();
     }
 
     void SendCustomerCommand()
@@ -51,6 +60,7 @@ public class PlayerCustomerCommand : MonoBehaviour
         }
 
         SendCommandToNearbyCustomers(aimDirection);
+        ShowCommandIndicator(aimDirection);
     }
 
     void SendCommandToNearbyCustomers(Vector3 aimDirection)
@@ -70,6 +80,59 @@ public class PlayerCustomerCommand : MonoBehaviour
             {
                 action.MoveInDirection(aimDirection);
             }
+        }
+    }
+
+    void ShowCommandIndicator(Vector3 aimDirection)
+    {
+        if (commandIndicator == null)
+        {
+            CreateCommandIndicator();
+        }
+
+        Vector3 start = transform.position + Vector3.up * 0.2f;
+        Vector3 end = start + aimDirection.normalized * commandIndicatorLength;
+
+        commandIndicator.SetPosition(0, start);
+        commandIndicator.SetPosition(1, end);
+        commandIndicator.enabled = true;
+        commandIndicatorEndTime = Time.time + commandIndicatorDuration;
+    }
+
+    void UpdateCommandIndicator()
+    {
+        if (commandIndicator != null && commandIndicator.enabled && Time.time >= commandIndicatorEndTime)
+        {
+            commandIndicator.enabled = false;
+        }
+    }
+
+    void CreateCommandIndicator()
+    {
+        GameObject indicatorObject = new GameObject("Command Direction Indicator");
+        indicatorObject.transform.SetParent(transform);
+
+        commandIndicator = indicatorObject.AddComponent<LineRenderer>();
+        commandIndicator.positionCount = 2;
+        commandIndicator.useWorldSpace = true;
+        commandIndicator.startWidth = commandIndicatorWidth;
+        commandIndicator.endWidth = commandIndicatorWidth;
+        commandIndicator.startColor = commandDirectionColor;
+        commandIndicator.endColor = commandDirectionColor;
+        commandIndicator.enabled = false;
+
+        Shader shader = Shader.Find("Unlit/Color");
+        if (shader == null)
+        {
+            shader = Shader.Find("Sprites/Default");
+        }
+
+        if (shader != null)
+        {
+            commandIndicator.material = new Material(shader);
+            commandIndicator.material.color = commandDirectionColor;
+            commandIndicator.material.EnableKeyword("_EMISSION");
+            commandIndicator.material.SetColor("_EmissionColor", commandDirectionColor);
         }
     }
 
