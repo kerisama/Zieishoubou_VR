@@ -14,6 +14,7 @@ GameObject:
   - component: {fileID: 8664879121066289375}
   - component: {fileID: 1149100838810052680}
   - component: {fileID: 2862545072391375604}
+  - component: {fileID: 3774874521569829622}
   m_Layer: 0
   m_Name: Customer
   m_TagString: Untagged
@@ -152,3 +153,25 @@ MonoBehaviour:
   waitTimeMax: 3
   destinationTolerance: 0.5
   maxSampleAttempts: 20
+--- !u!114 &3774874521569829622
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5704863088491175005}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c5d7b31782f84e24b9ac98dcaf0d8b9d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  agent: {fileID: 1149100838810052680}
+  wander: {fileID: 2862545072391375604}
+  maxMoveDistance: 20
+  navMeshSampleRadius: 2
+  aimLayerMask:
+    serializedVersion: 2
+    m_Bits: 59
+  fallbackSamples: 10
+  commandDuration: 8
+  destinationRefreshDistance: 1.5

@@ -12,6 +12,7 @@ public class CustomerWander : MonoBehaviour
     public int maxSampleAttempts = 20;
 
     float waitTimer;
+    bool waitingForExternalMove;
 
     void Awake()
     {
@@ -44,6 +45,18 @@ public class CustomerWander : MonoBehaviour
             return;
         }
 
+        if (waitingForExternalMove)
+        {
+            if (agent.remainingDistance > Mathf.Max(destinationTolerance, agent.stoppingDistance))
+            {
+                return;
+            }
+
+            waitingForExternalMove = false;
+            waitTimer = Random.Range(waitTimeMin, waitTimeMax);
+            return;
+        }
+
         if (agent.remainingDistance > Mathf.Max(destinationTolerance, agent.stoppingDistance))
         {
             return;
@@ -55,6 +68,11 @@ public class CustomerWander : MonoBehaviour
         {
             SetNextDestination();
         }
+    }
+
+    public void NotifyExternalDestinationSet()
+    {
+        waitingForExternalMove = true;
     }
 
     void SetNextDestination()

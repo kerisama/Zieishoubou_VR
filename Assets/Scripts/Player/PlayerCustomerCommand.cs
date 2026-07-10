@@ -6,7 +6,7 @@ using UnityEngine.InputSystem;
 public class PlayerCustomerCommand : MonoBehaviour
 {
     public Camera aimCamera;
-    public CustomerMoveAction customerAction;
+    public float commandRadius = 5f;
     public KeyCode commandKey = KeyCode.E;
     public Color crosshairColor = Color.white;
     public float crosshairLength = 10f;
@@ -24,11 +24,6 @@ public class PlayerCustomerCommand : MonoBehaviour
         {
             aimCamera = Camera.main;
         }
-
-        if (customerAction == null)
-        {
-            customerAction = FindObjectOfType<CustomerMoveAction>();
-        }
     }
 
     void Update()
@@ -41,13 +36,41 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     void SendCustomerCommand()
     {
-        if (aimCamera == null || customerAction == null)
+        if (aimCamera == null)
         {
             return;
         }
 
-        Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-        customerAction.MoveToAimDirection(aimRay);
+        Vector3 aimDirection = aimCamera.transform.forward;
+        aimDirection.y = 0f;
+
+        if (aimDirection.sqrMagnitude <= 0.001f)
+        {
+            aimDirection = transform.forward;
+            aimDirection.y = 0f;
+        }
+
+        SendCommandToNearbyCustomers(aimDirection);
+    }
+
+    void SendCommandToNearbyCustomers(Vector3 aimDirection)
+    {
+        CustomerMoveAction[] customerActions = FindObjectsOfType<CustomerMoveAction>();
+
+        foreach (CustomerMoveAction action in customerActions)
+        {
+            if (action == null)
+            {
+                continue;
+            }
+
+            float distance = Vector3.Distance(transform.position, action.transform.position);
+
+            if (distance <= commandRadius)
+            {
+                action.MoveInDirection(aimDirection);
+            }
+        }
     }
 
     bool WasCommandPressed()
