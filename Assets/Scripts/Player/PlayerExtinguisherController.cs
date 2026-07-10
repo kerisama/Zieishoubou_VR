@@ -1,0 +1,340 @@
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+public class PlayerExtinguisherController : MonoBehaviour
+{
+    public Camera aimCamera;
+    public Transform holdPoint;
+    public string extinguisherNameKeyword = "fire_extinguisher";
+    public float pickupRange = 3f;
+    public float dropDistance = 1f;
+    public float fireRange = 10f;
+    public LayerMask pickupLayers = Physics.DefaultRaycastLayers;
+    public LayerMask targetLayers = Physics.DefaultRaycastLayers;
+    public KeyCode dropKey = KeyCode.Z;
+    public Color sprayColor = Color.white;
+    public float sprayDuration = 0.2f;
+    public float sprayWidth = 0.08f;
+    public bool addMissingCollidersOnStart = true;
+
+    GameObject heldExtinguisher;
+    Transform originalParent;
+    Rigidbody heldBody;
+    Collider[] heldColliders;
+    LineRenderer sprayLine;
+    float sprayEndTime;
+
+    void Awake()
+    {
+        if (aimCamera == null)
+        {
+            aimCamera = GetComponentInChildren<Camera>();
+        }
+
+        if (aimCamera == null)
+        {
+            aimCamera = Camera.main;
+        }
+
+        if (holdPoint == null)
+        {
+            CreateHoldPoint();
+        }
+
+        if (addMissingCollidersOnStart)
+        {
+            AddMissingExtinguisherColliders();
+        }
+
+        CreateSprayLine();
+    }
+
+    void Update()
+    {
+        if (heldExtinguisher == null)
+        {
+            if (WasLeftClickPressed())
+            {
+                TryPickUpExtinguisher();
+            }
+        }
+        else if (IsLeftClickHeld())
+        {
+            FireExtinguisher();
+        }
+
+        if (heldExtinguisher != null && WasDropPressed())
+        {
+            DropExtinguisher();
+        }
+
+        UpdateSprayLine();
+    }
+
+    void TryPickUpExtinguisher()
+    {
+        GameObject extinguisher = FindAimedExtinguisher();
+
+        if (extinguisher == null)
+        {
+            return;
+        }
+
+        heldExtinguisher = extinguisher;
+        originalParent = heldExtinguisher.transform.parent;
+        heldBody = heldExtinguisher.GetComponent<Rigidbody>();
+        heldColliders = heldExtinguisher.GetComponentsInChildren<Collider>();
+
+        heldExtinguisher.transform.SetParent(holdPoint);
+        heldExtinguisher.transform.localPosition = Vector3.zero;
+        heldExtinguisher.transform.localRotation = Quaternion.identity;
+
+        if (heldBody != null)
+        {
+            heldBody.isKinematic = true;
+            heldBody.useGravity = false;
+            heldBody.linearVelocity = Vector3.zero;
+            heldBody.angularVelocity = Vector3.zero;
+        }
+
+        SetHeldCollidersEnabled(false);
+    }
+
+    GameObject FindAimedExtinguisher()
+    {
+        if (aimCamera == null)
+        {
+            return null;
+        }
+
+        Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+
+        if (Physics.Raycast(aimRay, out RaycastHit hit, pickupRange, pickupLayers, QueryTriggerInteraction.Ignore))
+        {
+            GameObject hitRoot = GetExtinguisherRoot(hit.collider.transform);
+            if (hitRoot != null)
+            {
+                return hitRoot;
+            }
+        }
+
+        return null;
+    }
+
+    void AddMissingExtinguisherColliders()
+    {
+        Renderer[] renderers = FindObjectsOfType<Renderer>();
+
+        foreach (Renderer item in renderers)
+        {
+            if (item == null)
+            {
+                continue;
+            }
+
+            if (GetExtinguisherRoot(item.transform) == null)
+            {
+                continue;
+            }
+
+            if (item.GetComponent<Collider>() == null)
+            {
+                BoxCollider collider = item.gameObject.AddComponent<BoxCollider>();
+                MeshFilter meshFilter = item.GetComponent<MeshFilter>();
+
+                if (meshFilter != null && meshFilter.sharedMesh != null)
+                {
+                    collider.center = meshFilter.sharedMesh.bounds.center;
+                    collider.size = meshFilter.sharedMesh.bounds.size;
+                }
+            }
+        }
+    }
+
+    GameObject GetExtinguisherRoot(Transform target)
+    {
+        Transform current = target;
+
+        while (current != null)
+        {
+            if (current.name.ToLowerInvariant().Contains(extinguisherNameKeyword.ToLowerInvariant()))
+            {
+                return current.gameObject;
+            }
+
+            current = current.parent;
+        }
+
+        return null;
+    }
+
+    void FireExtinguisher()
+    {
+        if (aimCamera == null || heldExtinguisher == null)
+        {
+            return;
+        }
+
+        Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        Vector3 endPoint = aimRay.origin + aimRay.direction * fireRange;
+
+        if (Physics.Raycast(aimRay, out RaycastHit hit, fireRange, targetLayers, QueryTriggerInteraction.Collide))
+        {
+            endPoint = hit.point;
+            hit.collider.SendMessage("Extinguish", SendMessageOptions.DontRequireReceiver);
+            hit.collider.SendMessage("TakeExtinguisherHit", SendMessageOptions.DontRequireReceiver);
+        }
+
+        ShowSprayLine(endPoint);
+    }
+
+    void DropExtinguisher()
+    {
+        Vector3 forward = aimCamera != null ? aimCamera.transform.forward : transform.forward;
+        forward.y = 0f;
+
+        if (forward.sqrMagnitude <= 0.001f)
+        {
+            forward = transform.forward;
+        }
+
+        forward.Normalize();
+
+        heldExtinguisher.transform.SetParent(originalParent);
+        heldExtinguisher.transform.position = transform.position + forward * dropDistance;
+        heldExtinguisher.transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
+
+        if (heldBody != null)
+        {
+            heldBody.isKinematic = false;
+            heldBody.useGravity = true;
+        }
+
+        SetHeldCollidersEnabled(true);
+
+        heldExtinguisher = null;
+        originalParent = null;
+        heldBody = null;
+        heldColliders = null;
+    }
+
+    void CreateHoldPoint()
+    {
+        GameObject holdObject = new GameObject("Extinguisher Hold Point");
+        Transform parent = aimCamera != null ? aimCamera.transform : transform;
+        holdObject.transform.SetParent(parent);
+        holdObject.transform.localPosition = new Vector3(0.35f, -0.35f, 0.75f);
+        holdObject.transform.localRotation = Quaternion.identity;
+        holdPoint = holdObject.transform;
+    }
+
+    void CreateSprayLine()
+    {
+        GameObject sprayObject = new GameObject("Extinguisher Spray Line");
+        sprayObject.transform.SetParent(transform);
+
+        sprayLine = sprayObject.AddComponent<LineRenderer>();
+        sprayLine.positionCount = 2;
+        sprayLine.useWorldSpace = true;
+        sprayLine.startWidth = sprayWidth;
+        sprayLine.endWidth = sprayWidth * 0.25f;
+        sprayLine.startColor = sprayColor;
+        sprayLine.endColor = new Color(sprayColor.r, sprayColor.g, sprayColor.b, 0f);
+        sprayLine.enabled = false;
+
+        Shader shader = Shader.Find("Sprites/Default");
+        if (shader != null)
+        {
+            sprayLine.material = new Material(shader);
+            sprayLine.material.color = sprayColor;
+        }
+    }
+
+    void ShowSprayLine(Vector3 endPoint)
+    {
+        if (sprayLine == null)
+        {
+            CreateSprayLine();
+        }
+
+        Vector3 startPoint = holdPoint != null ? holdPoint.position : aimCamera.transform.position;
+        sprayLine.SetPosition(0, startPoint);
+        sprayLine.SetPosition(1, endPoint);
+        sprayLine.enabled = true;
+        sprayEndTime = Time.time + sprayDuration;
+    }
+
+    void UpdateSprayLine()
+    {
+        if (sprayLine != null && sprayLine.enabled && Time.time >= sprayEndTime)
+        {
+            sprayLine.enabled = false;
+        }
+    }
+
+    void SetHeldCollidersEnabled(bool enabled)
+    {
+        if (heldColliders == null)
+        {
+            return;
+        }
+
+        foreach (Collider item in heldColliders)
+        {
+            if (item != null)
+            {
+                item.enabled = enabled;
+            }
+        }
+    }
+
+    bool WasLeftClickPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Mouse.current != null)
+        {
+            return Mouse.current.leftButton.wasPressedThisFrame;
+        }
+#endif
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetMouseButtonDown(0);
+#else
+        return false;
+#endif
+    }
+
+    bool IsLeftClickHeld()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Mouse.current != null)
+        {
+            return Mouse.current.leftButton.isPressed;
+        }
+#endif
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetMouseButton(0);
+#else
+        return false;
+#endif
+    }
+
+    bool WasDropPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null)
+        {
+            return Keyboard.current.zKey.wasPressedThisFrame;
+        }
+#endif
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(dropKey);
+#else
+        return false;
+#endif
+    }
+}
