@@ -2,6 +2,9 @@ using UnityEngine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 public class PlayerExtinguisherController : MonoBehaviour
 {
@@ -18,12 +21,16 @@ public class PlayerExtinguisherController : MonoBehaviour
     public float sprayDuration = 0.2f;
     public float sprayWidth = 0.08f;
     public bool addMissingCollidersOnStart = true;
+    public GameObject pressurisedSteamPrefab;
+    public string pressurisedSteamPrefabPath = "Assets/Prefab/PressurisedSteam.prefab";
 
     GameObject heldExtinguisher;
     Transform originalParent;
     Rigidbody heldBody;
     Collider[] heldColliders;
     LineRenderer sprayLine;
+    GameObject steamEffect;
+    ParticleSystem[] steamParticles;
     float sprayEndTime;
 
     void Awake()
@@ -48,6 +55,7 @@ public class PlayerExtinguisherController : MonoBehaviour
             AddMissingExtinguisherColliders();
         }
 
+        LoadSteamPrefabIfNeeded();
         CreateSprayLine();
     }
 
@@ -188,6 +196,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         }
 
         ShowSprayLine(endPoint);
+        ShowSteamEffect(aimRay.direction);
     }
 
     void DropExtinguisher()
@@ -225,7 +234,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         GameObject holdObject = new GameObject("Extinguisher Hold Point");
         Transform parent = aimCamera != null ? aimCamera.transform : transform;
         holdObject.transform.SetParent(parent);
-        holdObject.transform.localPosition = new Vector3(0.35f, -0.35f, 0.75f);
+        holdObject.transform.localPosition = new Vector3(0.35f, -0.85f, 0.75f);
         holdObject.transform.localRotation = Quaternion.identity;
         holdPoint = holdObject.transform;
     }
@@ -272,6 +281,66 @@ public class PlayerExtinguisherController : MonoBehaviour
         {
             sprayLine.enabled = false;
         }
+
+        if (steamEffect != null && steamEffect.activeSelf && Time.time >= sprayEndTime)
+        {
+            StopSteamEffect();
+        }
+    }
+
+    void LoadSteamPrefabIfNeeded()
+    {
+#if UNITY_EDITOR
+        if (pressurisedSteamPrefab == null && !string.IsNullOrEmpty(pressurisedSteamPrefabPath))
+        {
+            pressurisedSteamPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(pressurisedSteamPrefabPath);
+        }
+#endif
+    }
+
+    void ShowSteamEffect(Vector3 direction)
+    {
+        if (pressurisedSteamPrefab == null)
+        {
+            return;
+        }
+
+        if (steamEffect == null)
+        {
+            steamEffect = Instantiate(pressurisedSteamPrefab);
+            steamParticles = steamEffect.GetComponentsInChildren<ParticleSystem>();
+        }
+
+        Transform effectParent = holdPoint != null ? holdPoint : transform;
+        steamEffect.transform.SetParent(effectParent);
+        steamEffect.transform.localPosition = Vector3.zero;
+        steamEffect.transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
+
+        if (!steamEffect.activeSelf)
+        {
+            steamEffect.SetActive(true);
+        }
+
+        foreach (ParticleSystem particle in steamParticles)
+        {
+            if (particle != null && !particle.isPlaying)
+            {
+                particle.Play();
+            }
+        }
+    }
+
+    void StopSteamEffect()
+    {
+        foreach (ParticleSystem particle in steamParticles)
+        {
+            if (particle != null)
+            {
+                particle.Stop();
+            }
+        }
+
+        steamEffect.SetActive(false);
     }
 
     void SetHeldCollidersEnabled(bool enabled)
