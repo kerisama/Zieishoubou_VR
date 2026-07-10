@@ -191,12 +191,25 @@ public class PlayerExtinguisherController : MonoBehaviour
         if (Physics.Raycast(aimRay, out RaycastHit hit, fireRange, targetLayers, QueryTriggerInteraction.Collide))
         {
             endPoint = hit.point;
-            hit.collider.SendMessage("Extinguish", SendMessageOptions.DontRequireReceiver);
-            hit.collider.SendMessage("TakeExtinguisherHit", SendMessageOptions.DontRequireReceiver);
+            SendExtinguisherHit(hit.collider);
         }
 
         ShowSprayLine(endPoint);
         ShowSteamEffect(aimRay.direction);
+    }
+
+    void SendExtinguisherHit(Collider targetCollider)
+    {
+        FireExtinguishable fire = targetCollider.GetComponentInParent<FireExtinguishable>();
+
+        if (fire != null)
+        {
+            fire.ReceiveExtinguisherSpray();
+            return;
+        }
+
+        targetCollider.SendMessageUpwards("Extinguish", SendMessageOptions.DontRequireReceiver);
+        targetCollider.SendMessageUpwards("TakeExtinguisherHit", SendMessageOptions.DontRequireReceiver);
     }
 
     void DropExtinguisher()
