@@ -12,10 +12,18 @@ public class CustomerMoveAction : MonoBehaviour
     public int fallbackSamples = 10;
     public float commandDuration = 8f;
     public float destinationRefreshDistance = 1.5f;
+    public float followDistance = 2f;
+    public float followSideSpacing = 1.1f;
+    public float followDestinationRefreshInterval = 0.2f;
+    public float followDestinationMoveThreshold = 0.5f;
 
     Vector3 commandedDirection;
     float commandEndTime;
     bool commandActive;
+    Transform followTarget;
+    int followSlotIndex;
+    float nextFollowRefreshTime;
+    Vector3 lastFollowDestination;
 
     void Awake()
     {
@@ -57,6 +65,7 @@ public class CustomerMoveAction : MonoBehaviour
         }
 
         direction.Normalize();
+        followTarget = null;
         commandedDirection = direction;
         commandEndTime = Time.time + commandDuration;
         commandActive = true;
@@ -70,8 +79,49 @@ public class CustomerMoveAction : MonoBehaviour
         return false;
     }
 
+    public bool FollowTarget(Transform target, int slotIndex)
+    {
+        if (target == null || agent == null || !agent.isOnNavMesh)
+        {
+            return false;
+        }
+
+        followTarget = target;
+        followSlotIndex = slotIndex;
+        commandActive = false;
+        nextFollowRefreshTime = 0f;
+        return SetNextFollowDestination(true);
+    }
+
+    public void StopFollowing()
+    {
+        if (followTarget == null)
+        {
+            return;
+        }
+
+        followTarget = null;
+        nextFollowRefreshTime = 0f;
+
+        if (wander != null)
+        {
+            wander.NotifyExternalDestinationSet();
+        }
+    }
+
+    public bool IsFollowing(Transform target)
+    {
+        return followTarget == target;
+    }
+
     void Update()
     {
+        if (followTarget != null)
+        {
+            UpdateFollowDestination();
+            return;
+        }
+
         if (!commandActive || agent == null || !agent.isOnNavMesh)
         {
             return;
@@ -92,6 +142,69 @@ public class CustomerMoveAction : MonoBehaviour
         {
             commandActive = SetNextCommandDestination();
         }
+    }
+
+    void UpdateFollowDestination()
+    {
+        if (agent == null || !agent.isOnNavMesh)
+        {
+            followTarget = null;
+            return;
+        }
+
+        if (Time.time < nextFollowRefreshTime)
+        {
+            return;
+        }
+
+        nextFollowRefreshTime = Time.time + followDestinationRefreshInterval;
+        SetNextFollowDestination(false);
+    }
+
+    bool SetNextFollowDestination(bool force)
+    {
+        Vector3 targetPoint = GetFollowDestination();
+
+        if (!force && (targetPoint - lastFollowDestination).sqrMagnitude < followDestinationMoveThreshold * followDestinationMoveThreshold)
+        {
+            return true;
+        }
+
+        if (TrySetDestination(targetPoint))
+        {
+            lastFollowDestination = targetPoint;
+            return true;
+        }
+
+        return false;
+    }
+
+    Vector3 GetFollowDestination()
+    {
+        Vector3 leaderForward = followTarget.forward;
+        leaderForward.y = 0f;
+
+        if (leaderForward.sqrMagnitude <= 0.001f)
+        {
+            leaderForward = Vector3.forward;
+        }
+
+        leaderForward.Normalize();
+        Vector3 leaderRight = Vector3.Cross(Vector3.up, leaderForward).normalized;
+        float sideOffset = GetFollowSideOffset(followSlotIndex) * followSideSpacing;
+
+        return followTarget.position - leaderForward * followDistance + leaderRight * sideOffset;
+    }
+
+    float GetFollowSideOffset(int slotIndex)
+    {
+        if (slotIndex <= 0)
+        {
+            return 0f;
+        }
+
+        int row = (slotIndex + 1) / 2;
+        return slotIndex % 2 == 1 ? -row : row;
     }
 
     bool SetNextCommandDestination()

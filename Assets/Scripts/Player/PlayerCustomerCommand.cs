@@ -8,11 +8,13 @@ public class PlayerCustomerCommand : MonoBehaviour
     public Camera aimCamera;
     public float commandRadius = 5f;
     public KeyCode commandKey = KeyCode.E;
+    public KeyCode leadKey = KeyCode.Q;
     public Color crosshairColor = Color.white;
     public float crosshairLength = 10f;
     public float crosshairGap = 4f;
     public float crosshairThickness = 2f;
     public Color commandDirectionColor = Color.green;
+    public Color leadDirectionColor = Color.cyan;
     public float commandIndicatorLength = 5f;
     public float commandIndicatorDuration = 0.6f;
     public float commandIndicatorWidth = 0.08f;
@@ -38,6 +40,11 @@ public class PlayerCustomerCommand : MonoBehaviour
         if (WasCommandPressed())
         {
             SendCustomerCommand();
+        }
+
+        if (WasLeadPressed())
+        {
+            ToggleLeadNearbyCustomers();
         }
 
         UpdateCommandIndicator();
@@ -83,6 +90,125 @@ public class PlayerCustomerCommand : MonoBehaviour
         }
     }
 
+    void ToggleLeadNearbyCustomers()
+    {
+        CustomerMoveAction[] customerActions = FindObjectsOfType<CustomerMoveAction>();
+        CustomerMoveAction[] nearbyCustomers = GetNearbyCustomers(customerActions);
+
+        if (nearbyCustomers.Length == 0)
+        {
+            StopLeadingFollowers(customerActions);
+            return;
+        }
+
+        bool shouldStartLeading = false;
+
+        foreach (CustomerMoveAction action in nearbyCustomers)
+        {
+            if (action != null && !action.IsFollowing(transform))
+            {
+                shouldStartLeading = true;
+                break;
+            }
+        }
+
+        if (shouldStartLeading)
+        {
+            StartLeadingCustomers(nearbyCustomers);
+            ShowLeadIndicator();
+            return;
+        }
+
+        StopLeadingFollowers(customerActions);
+    }
+
+    CustomerMoveAction[] GetNearbyCustomers(CustomerMoveAction[] customerActions)
+    {
+        int nearbyCount = 0;
+
+        foreach (CustomerMoveAction action in customerActions)
+        {
+            if (IsCustomerInCommandRange(action))
+            {
+                nearbyCount++;
+            }
+        }
+
+        CustomerMoveAction[] nearbyCustomers = new CustomerMoveAction[nearbyCount];
+        int index = 0;
+
+        foreach (CustomerMoveAction action in customerActions)
+        {
+            if (IsCustomerInCommandRange(action))
+            {
+                nearbyCustomers[index] = action;
+                index++;
+            }
+        }
+
+        return nearbyCustomers;
+    }
+
+    bool IsCustomerInCommandRange(CustomerMoveAction action)
+    {
+        if (action == null)
+        {
+            return false;
+        }
+
+        float distance = Vector3.Distance(transform.position, action.transform.position);
+        return distance <= commandRadius;
+    }
+
+    void StartLeadingCustomers(CustomerMoveAction[] customers)
+    {
+        int followSlot = 0;
+
+        foreach (CustomerMoveAction action in customers)
+        {
+            if (action != null && action.FollowTarget(transform, followSlot))
+            {
+                followSlot++;
+            }
+        }
+    }
+
+    void StopLeadingFollowers(CustomerMoveAction[] customers)
+    {
+        foreach (CustomerMoveAction action in customers)
+        {
+            if (action != null && action.IsFollowing(transform))
+            {
+                action.StopFollowing();
+            }
+        }
+    }
+
+    void ShowLeadIndicator()
+    {
+        if (commandIndicator == null)
+        {
+            CreateCommandIndicator();
+        }
+
+        Vector3 start = transform.position + Vector3.up * 0.2f;
+        Vector3 end = start - transform.forward.normalized * commandIndicatorLength;
+
+        commandIndicator.startColor = leadDirectionColor;
+        commandIndicator.endColor = leadDirectionColor;
+
+        if (commandIndicator.material != null)
+        {
+            commandIndicator.material.color = leadDirectionColor;
+            commandIndicator.material.SetColor("_EmissionColor", leadDirectionColor);
+        }
+
+        commandIndicator.SetPosition(0, start);
+        commandIndicator.SetPosition(1, end);
+        commandIndicator.enabled = true;
+        commandIndicatorEndTime = Time.time + commandIndicatorDuration;
+    }
+
     void ShowCommandIndicator(Vector3 aimDirection)
     {
         if (commandIndicator == null)
@@ -92,6 +218,15 @@ public class PlayerCustomerCommand : MonoBehaviour
 
         Vector3 start = transform.position + Vector3.up * 0.2f;
         Vector3 end = start + aimDirection.normalized * commandIndicatorLength;
+
+        commandIndicator.startColor = commandDirectionColor;
+        commandIndicator.endColor = commandDirectionColor;
+
+        if (commandIndicator.material != null)
+        {
+            commandIndicator.material.color = commandDirectionColor;
+            commandIndicator.material.SetColor("_EmissionColor", commandDirectionColor);
+        }
 
         commandIndicator.SetPosition(0, start);
         commandIndicator.SetPosition(1, end);
@@ -147,6 +282,22 @@ public class PlayerCustomerCommand : MonoBehaviour
 
 #if ENABLE_LEGACY_INPUT_MANAGER
         return Input.GetKeyDown(commandKey);
+#else
+        return false;
+#endif
+    }
+
+    bool WasLeadPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null)
+        {
+            return Keyboard.current.qKey.wasPressedThisFrame;
+        }
+#endif
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(leadKey);
 #else
         return false;
 #endif
