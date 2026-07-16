@@ -34,26 +34,28 @@ public class FireExtinguishable : MonoBehaviour
         }
 
         sprayedTime += Time.deltaTime;
-        UpdateScale();
+        float currentScaleRate = UpdateScale();
 
-        if (sprayedTime >= requiredSprayTime)
+        if (currentScaleRate <= minimumScaleRate)
         {
             ExtinguishNow();
         }
     }
 
-    void UpdateScale()
+    float UpdateScale()
     {
         float duration = Mathf.Max(requiredSprayTime, 0.001f);
         float progress = Mathf.Clamp01(sprayedTime / duration);
         float scaleRate = Mathf.Lerp(1f, minimumScaleRate, progress);
         transform.localScale = initialScale * scaleRate;
+        return scaleRate;
     }
 
     void ExtinguishNow()
     {
         extinguished = true;
         transform.localScale = initialScale * minimumScaleRate;
+        Debug.Log("炎が消えました", this);
 
         ParticleSystem[] particles = GetComponentsInChildren<ParticleSystem>();
         foreach (ParticleSystem particle in particles)
