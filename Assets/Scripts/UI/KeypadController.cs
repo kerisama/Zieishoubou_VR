@@ -40,6 +40,13 @@ public sealed class KeypadController : MonoBehaviour
 
         mouseLook = FindFirstObjectByType<MouseLook>();
         keypadPanel.SetActive(false);
+
+        // InputDisplay's background is white in the scene, so keep its text visible.
+        if (inputDisplay is Graphic displayGraphic)
+        {
+            displayGraphic.color = Color.black;
+        }
+
         UpdateDisplay();
     }
 
@@ -156,6 +163,7 @@ public sealed class KeypadController : MonoBehaviour
         if (inputDisplay is Text legacyText)
         {
             legacyText.text = enteredNumber;
+            legacyText.SetVerticesDirty();
             return;
         }
 
@@ -163,6 +171,13 @@ public sealed class KeypadController : MonoBehaviour
         {
             var textProperty = inputDisplay.GetType().GetProperty("text");
             textProperty?.SetValue(inputDisplay, enteredNumber, null);
+
+            if (inputDisplay is Graphic displayGraphic)
+            {
+                displayGraphic.SetVerticesDirty();
+            }
+
+            Canvas.ForceUpdateCanvases();
         }
     }
 
