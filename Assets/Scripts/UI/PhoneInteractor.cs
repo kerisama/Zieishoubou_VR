@@ -21,7 +21,7 @@ public sealed class PhoneInteractor : MonoBehaviour
 
     void Update()
     {
-        if (keypadController != null && keypadController.IsOpen)
+        if (keypadController != null && (keypadController.IsOpen || keypadController.IsCallActive))
         {
             return;
         }

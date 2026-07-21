@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -13,12 +14,22 @@ public sealed class KeypadController : MonoBehaviour
 {
     const string EmergencyNumber = "119";
 
+    [SerializeField] float subtitleDuration = 2.5f;
+    [SerializeField] float subtitleInterval = 0.4f;
+
     public bool IsOpen => keypadPanel != null && keypadPanel.activeSelf;
+    public bool IsCallActive => awaitingEmergencyType || callSequence != null;
 
     GameObject keypadPanel;
     Component inputDisplay;
     string enteredNumber = string.Empty;
     MouseLook mouseLook;
+    GameObject dialogueRoot;
+    GameObject emergencyTypeButtons;
+    Component firefighterSubtitle;
+    Component callerSubtitle;
+    bool awaitingEmergencyType;
+    Coroutine callSequence;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void CreateController()
@@ -42,6 +53,7 @@ public sealed class KeypadController : MonoBehaviour
 
         mouseLook = FindFirstObjectByType<MouseLook>();
         keypadPanel.SetActive(false);
+        FindAndConnectDialogueUi();
 
         // InputDisplay's background is white in the scene, so keep its text visible.
         if (inputDisplay is Graphic displayGraphic)
@@ -52,9 +64,30 @@ public sealed class KeypadController : MonoBehaviour
         UpdateDisplay();
     }
 
+    void FindAndConnectDialogueUi()
+    {
+        Transform dialogueTransform = FindSceneTransform("DialogueRoot");
+        Transform firefighterTransform = FindSceneTransform("FirefighterSubtitle");
+        Transform callerTransform = FindSceneTransform("CallerSubtitle");
+        Transform buttonsTransform = FindSceneTransform("EmergencyTypeButtons");
+
+        dialogueRoot = dialogueTransform != null ? dialogueTransform.gameObject : null;
+        emergencyTypeButtons = buttonsTransform != null ? buttonsTransform.gameObject : null;
+        firefighterSubtitle = FindTextComponent(firefighterTransform);
+        callerSubtitle = FindTextComponent(callerTransform);
+
+        ConnectSceneButton("ButtonFire", SelectFire);
+        ConnectSceneButton("ButtonAmbulance", SelectAmbulance);
+
+        if (dialogueRoot != null)
+        {
+            dialogueRoot.SetActive(false);
+        }
+    }
+
     void Update()
     {
-        if (WasRKeyPressed() && keypadPanel != null && !keypadPanel.activeSelf)
+        if (!IsCallActive && WasRKeyPressed() && keypadPanel != null && !keypadPanel.activeSelf)
         {
             Open();
         }
@@ -118,6 +151,11 @@ public sealed class KeypadController : MonoBehaviour
 
     public void Open()
     {
+        if (IsCallActive)
+        {
+            return;
+        }
+
         enteredNumber = string.Empty;
         UpdateDisplay();
         keypadPanel.SetActive(true);
@@ -151,7 +189,154 @@ public sealed class KeypadController : MonoBehaviour
 
     public void Confirm()
     {
-        Debug.Log(enteredNumber == EmergencyNumber ? "通報しました" : "番号が違います");
+        if (enteredNumber == EmergencyNumber)
+        {
+            StartEmergencyCall();
+            return;
+        }
+
+        Debug.Log("番号が違います");
+    }
+
+    void StartEmergencyCall()
+    {
+        keypadPanel.SetActive(false);
+        enteredNumber = string.Empty;
+        UpdateDisplay();
+
+        if (dialogueRoot == null || firefighterSubtitle == null || callerSubtitle == null)
+        {
+            Debug.LogError("KeypadController: 通報会話用のUIが見つかりません。");
+            Close();
+            return;
+        }
+
+        dialogueRoot.SetActive(true);
+        SetSubtitle(firefighterSubtitle, "こちら消防署です。\n火事ですか？救急ですか？");
+        SetSubtitle(callerSubtitle, string.Empty);
+        awaitingEmergencyType = true;
+        emergencyTypeButtons?.SetActive(true);
+    }
+
+    void SelectFire()
+    {
+        if (!awaitingEmergencyType)
+        {
+            return;
+        }
+
+        awaitingEmergencyType = false;
+        emergencyTypeButtons?.SetActive(false);
+        SetSubtitle(callerSubtitle, "火事です");
+        callSequence = StartCoroutine(ContinueEmergencyCall());
+    }
+
+    void SelectAmbulance()
+    {
+        if (awaitingEmergencyType)
+        {
+            SetSubtitle(callerSubtitle, "違います");
+        }
+    }
+
+    IEnumerator ContinueEmergencyCall()
+    {
+        yield return new WaitForSeconds(subtitleDuration);
+
+        yield return ShowExchange(
+            "場所を教えてください",
+            "□□区△△町〇〇丁目〇番〇〇号　〇〇ビルです");
+
+        string burningObject = Random.value < 0.5f
+            ? "段ボールが燃えています"
+            : "電源コードが燃えています";
+        yield return ShowExchange("何が燃えていますか", burningObject);
+
+        yield return ShowExchange("何階建ての何階ですか", "12階建ての7階です");
+
+        yield return ShowExchange(
+            "今お使いの電話番号と、あなたのお名前を教えてください",
+            "電話番号は000-0000-0000です。名前は〇〇です。");
+
+        SetSubtitle(callerSubtitle, string.Empty);
+        SetSubtitle(firefighterSubtitle,
+            "消防車を向かわせましたので、サイレンが聞こえたら誘導をお願いします");
+        yield return new WaitForSeconds(subtitleDuration);
+
+        EndEmergencyCall();
+    }
+
+    IEnumerator ShowExchange(string firefighterLine, string callerLine)
+    {
+        SetSubtitle(callerSubtitle, string.Empty);
+        SetSubtitle(firefighterSubtitle, firefighterLine);
+        yield return new WaitForSeconds(subtitleDuration);
+
+        SetSubtitle(firefighterSubtitle, string.Empty);
+        yield return new WaitForSeconds(subtitleInterval);
+
+        SetSubtitle(callerSubtitle, callerLine);
+        yield return new WaitForSeconds(subtitleDuration);
+    }
+
+    void EndEmergencyCall()
+    {
+        callSequence = null;
+        awaitingEmergencyType = false;
+        SetSubtitle(firefighterSubtitle, string.Empty);
+        SetSubtitle(callerSubtitle, string.Empty);
+        emergencyTypeButtons?.SetActive(false);
+        dialogueRoot?.SetActive(false);
+        Close();
+    }
+
+    void ConnectSceneButton(string objectName, UnityAction action)
+    {
+        Transform buttonTransform = FindSceneTransform(objectName);
+        Button button = buttonTransform != null ? buttonTransform.GetComponent<Button>() : null;
+        if (button != null)
+        {
+            button.onClick.AddListener(action);
+        }
+        else
+        {
+            Debug.LogWarning("KeypadController: " + objectName + " が見つかりません。");
+        }
+    }
+
+    static Component FindTextComponent(Transform target)
+    {
+        if (target == null)
+        {
+            return null;
+        }
+
+        Text legacyText = target.GetComponent<Text>();
+        if (legacyText != null)
+        {
+            return legacyText;
+        }
+
+        foreach (Component component in target.GetComponents<Component>())
+        {
+            if (component.GetType().Name == "TextMeshProUGUI" || component.GetType().Name == "TMP_Text")
+            {
+                return component;
+            }
+        }
+
+        return null;
+    }
+
+    static void SetSubtitle(Component subtitle, string text)
+    {
+        if (subtitle is Text legacyText)
+        {
+            legacyText.text = text;
+            return;
+        }
+
+        subtitle?.GetType().GetProperty("text")?.SetValue(subtitle, text, null);
     }
 
     void AddDigit(int digit)
