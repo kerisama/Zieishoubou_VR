@@ -13,6 +13,8 @@ public sealed class KeypadController : MonoBehaviour
 {
     const string EmergencyNumber = "119";
 
+    public bool IsOpen => keypadPanel != null && keypadPanel.activeSelf;
+
     GameObject keypadPanel;
     Component inputDisplay;
     string enteredNumber = string.Empty;

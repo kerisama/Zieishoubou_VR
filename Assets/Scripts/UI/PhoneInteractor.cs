@@ -1,0 +1,81 @@
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+/// <summary>
+/// Opens the emergency keypad when this phone prefab is clicked while aimed at.
+/// </summary>
+public sealed class PhoneInteractor : MonoBehaviour
+{
+    [SerializeField] float interactionRange = 3f;
+
+    Camera interactionCamera;
+    KeypadController keypadController;
+
+    void Start()
+    {
+        interactionCamera = Camera.main;
+        keypadController = FindFirstObjectByType<KeypadController>();
+    }
+
+    void Update()
+    {
+        if (keypadController != null && keypadController.IsOpen)
+        {
+            return;
+        }
+
+        if (!WasLeftClickPressed() || !IsAimedAtThisPhone())
+        {
+            return;
+        }
+
+        if (keypadController == null)
+        {
+            keypadController = FindFirstObjectByType<KeypadController>();
+        }
+
+        if (keypadController != null)
+        {
+            keypadController.Open();
+        }
+    }
+
+    bool IsAimedAtThisPhone()
+    {
+        if (interactionCamera == null)
+        {
+            interactionCamera = Camera.main;
+        }
+
+        if (interactionCamera == null)
+        {
+            return false;
+        }
+
+        Ray ray = interactionCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        if (!Physics.Raycast(ray, out RaycastHit hit, interactionRange,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            return false;
+        }
+
+        return hit.collider.transform == transform || hit.collider.transform.IsChildOf(transform);
+    }
+
+    static bool WasLeftClickPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            return true;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetMouseButtonDown(0);
+#else
+        return false;
+#endif
+    }
+}
