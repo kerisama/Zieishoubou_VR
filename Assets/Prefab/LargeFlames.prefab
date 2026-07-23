@@ -4769,6 +4769,7 @@ GameObject:
   - component: {fileID: 68217865293447564}
   - component: {fileID: 7038619903159199295}
   - component: {fileID: 3956042960392308574}
+  - component: {fileID: 8123947561204389176}
   m_Layer: 0
   m_Name: LargeFlames
   m_TagString: Fire
@@ -9666,3 +9667,23 @@ MonoBehaviour:
   disableWholeObject: 0
   disableColliders: 1
   minimumScaleRate: 0.1
+--- !u!114 &8123947561204389176
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1901245927194888}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05ee9a87a9984918bb558fd4a13a7096, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  spreadInterval: 5
+  initialRadius: 0.5
+  radiusGrowthPerStep: 0.35
+  initialHeight: 1
+  heightGrowthPerStep: 0.35
+  blockedMargin: 2
+  unextinguishableArea: 12
+  unextinguishableHeight: 3

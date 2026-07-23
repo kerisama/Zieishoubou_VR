@@ -11,8 +11,10 @@ public class FireExtinguishable : MonoBehaviour
     Vector3 initialScale;
     float sprayedTime;
     bool extinguished;
+    bool unextinguishable;
 
     public bool IsExtinguished => extinguished;
+    public bool IsUnextinguishable => unextinguishable;
 
     void Awake()
     {
@@ -31,7 +33,7 @@ public class FireExtinguishable : MonoBehaviour
 
     public void ReceiveExtinguisherSpray()
     {
-        if (extinguished)
+        if (extinguished || unextinguishable)
         {
             return;
         }
@@ -43,6 +45,17 @@ public class FireExtinguishable : MonoBehaviour
         {
             ExtinguishNow();
         }
+    }
+
+    public void SetUnextinguishable()
+    {
+        if (unextinguishable || extinguished)
+        {
+            return;
+        }
+
+        unextinguishable = true;
+        Debug.Log($"{gameObject.name}は消火不能になりました", this);
     }
 
     float UpdateScale()
