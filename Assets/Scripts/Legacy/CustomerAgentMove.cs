@@ -165,6 +165,8 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     float instructionHoldUntil;
     float congestionRecoveryUntil;
     bool waitingToDepart;
+    bool playerMoveCommandActive;
+    bool playerFollowCommandActive;
 
     // ---- IScheduledAgent ----
     public bool IsActive() => isActiveAndEnabled && !(deathState?.IsDead ?? false);
@@ -175,6 +177,11 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     /// </summary>
     public void ScheduledTick()
     {
+        if (playerMoveCommandActive || playerFollowCommandActive)
+        {
+            return;
+        }
+
         if (Time.time < instructionHoldUntil || Time.time < congestionRecoveryUntil)
         {
             return;
@@ -301,6 +308,12 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         // 【最適化】死亡チェックのみ。重い処理は ScheduledTick() へ。
         if (deathState != null && deathState.IsDead) return;
 
+        if (playerMoveCommandActive)
+        {
+            UpdatePlayerMoveCommand();
+            return;
+        }
+
         if (waitingToDepart)
         {
             if (Time.time < instructionHoldUntil)
@@ -324,7 +337,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
             }
 
             timerLeaderAcquire += Time.deltaTime;
-            if (timerLeaderAcquire >= leaderAcquireInterval)
+            if (!playerFollowCommandActive && timerLeaderAcquire >= leaderAcquireInterval)
             {
                 timerLeaderAcquire = 0f;
                 if (!leader || !leader.gameObject.activeInHierarchy ||
@@ -879,6 +892,11 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         if (!leader || !leaderAgent)
         {
             leader = null; leaderAgent = null; assignedLeader = null; isFollowingEmployee = false;
+            if (playerFollowCommandActive)
+            {
+                playerFollowCommandActive = false;
+                ResumeAutonomousMovement();
+            }
             return;
         }
 
@@ -919,7 +937,8 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         float maxDist = isFollowingEmployee ? (leaderLoseDistance * 2f) : leaderLoseDistance;
-        if (Vector3.Distance(transform.position, leader.position) > maxDist)
+        if (!playerFollowCommandActive &&
+            Vector3.Distance(transform.position, leader.position) > maxDist)
         {
             Log($"{name}: Lost leader (distance > {maxDist})");
             leader = null; leaderAgent = null;
@@ -1069,6 +1088,38 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
                 EvaluateAndSetBestDestination();
             }
             Log($"{name}: Stuck - clearing congestion");
+        }
+    }
+
+    void UpdatePlayerMoveCommand()
+    {
+        if (agent.pathPending)
+        {
+            return;
+        }
+
+        if (agent.hasPath &&
+            agent.remainingDistance > Mathf.Max(agent.stoppingDistance, arriveTolerance))
+        {
+            agent.isStopped = false;
+            return;
+        }
+
+        playerMoveCommandActive = false;
+        ResumeAutonomousMovement();
+    }
+
+    void ResumeAutonomousMovement()
+    {
+        if (myKnownGoals.Count > 0)
+        {
+            knowledgeMode = KnowledgeMode.PartialKnown;
+            EvaluateAndSetBestDestination();
+        }
+        else
+        {
+            knowledgeMode = KnowledgeMode.NoneKnownSearch;
+            ForceNewWanderDestination(true);
         }
     }
 
@@ -1313,19 +1364,29 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         if (!NavMesh.SamplePosition(destination, out NavMeshHit hit, goalSampleMaxDistance, areaMask))
             return false;
 
+        agent.ResetPath();
+        agent.isStopped = false;
+        playerFollowCommandActive = false;
+        playerMoveCommandActive = agent.SetDestination(hit.position);
         hasActiveDestination = false;
-        return agent.SetDestination(hit.position);
+        assignedLeader = null;
+        leader = null;
+        leaderAgent = null;
+        return playerMoveCommandActive;
     }
 
     public bool FollowTarget(Transform target, int slotIndex)
     {
         if (target == null) return false;
+        playerMoveCommandActive = false;
         SetLeader(target, slotIndex);
+        playerFollowCommandActive = leader == target;
         return leader == target;
     }
 
     public void StopFollowing()
     {
+        playerFollowCommandActive = false;
         SetLeader(null);
     }
 
