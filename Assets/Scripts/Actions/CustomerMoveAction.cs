@@ -16,13 +16,16 @@ public class CustomerMoveAction : MonoBehaviour
     public float followSideSpacing = 1.1f;
     public float followDestinationRefreshInterval = 0.2f;
     public float followDestinationMoveThreshold = 0.5f;
+    public float evacuationPathRefreshInterval = 0.5f;
 
     Vector3 commandedDirection;
     float commandEndTime;
     bool commandActive;
     Transform followTarget;
+    Transform evacuationTarget;
     int followSlotIndex;
     float nextFollowRefreshTime;
+    float nextEvacuationRefreshTime;
     Vector3 lastFollowDestination;
 
     void Awake()
@@ -66,6 +69,8 @@ public class CustomerMoveAction : MonoBehaviour
 
         direction.Normalize();
         followTarget = null;
+        evacuationTarget = null;
+        SetWanderExternalControl(true);
         commandedDirection = direction;
         commandEndTime = Time.time + commandDuration;
         commandActive = true;
@@ -76,6 +81,7 @@ public class CustomerMoveAction : MonoBehaviour
         }
 
         commandActive = false;
+        SetWanderExternalControl(false);
         return false;
     }
 
@@ -87,10 +93,20 @@ public class CustomerMoveAction : MonoBehaviour
         }
 
         followTarget = target;
+        evacuationTarget = null;
+        SetWanderExternalControl(true);
         followSlotIndex = slotIndex;
         commandActive = false;
         nextFollowRefreshTime = 0f;
-        return SetNextFollowDestination(true);
+
+        if (SetNextFollowDestination(true))
+        {
+            return true;
+        }
+
+        followTarget = null;
+        SetWanderExternalControl(false);
+        return false;
     }
 
     public void StopFollowing()
@@ -102,11 +118,7 @@ public class CustomerMoveAction : MonoBehaviour
 
         followTarget = null;
         nextFollowRefreshTime = 0f;
-
-        if (wander != null)
-        {
-            wander.NotifyExternalDestinationSet();
-        }
+        SetWanderExternalControl(false);
     }
 
     public bool IsFollowing(Transform target)
@@ -114,11 +126,32 @@ public class CustomerMoveAction : MonoBehaviour
         return followTarget == target;
     }
 
+    public bool EvacuateTo(Transform exit)
+    {
+        if (exit == null || agent == null || !agent.isOnNavMesh)
+        {
+            return false;
+        }
+
+        followTarget = null;
+        commandActive = false;
+        evacuationTarget = exit;
+        nextEvacuationRefreshTime = 0f;
+        SetWanderExternalControl(true);
+        return TrySetDestination(exit.position);
+    }
+
     void Update()
     {
         if (followTarget != null)
         {
             UpdateFollowDestination();
+            return;
+        }
+
+        if (evacuationTarget != null)
+        {
+            UpdateEvacuationDestination();
             return;
         }
 
@@ -130,6 +163,7 @@ public class CustomerMoveAction : MonoBehaviour
         if (Time.time >= commandEndTime)
         {
             commandActive = false;
+            SetWanderExternalControl(false);
             return;
         }
 
@@ -141,6 +175,29 @@ public class CustomerMoveAction : MonoBehaviour
         if (agent.remainingDistance <= Mathf.Max(destinationRefreshDistance, agent.stoppingDistance))
         {
             commandActive = SetNextCommandDestination();
+            if (!commandActive)
+            {
+                SetWanderExternalControl(false);
+            }
+        }
+    }
+
+    void UpdateEvacuationDestination()
+    {
+        if (agent == null || !agent.isOnNavMesh)
+        {
+            return;
+        }
+
+        if (evacuationTarget == null)
+        {
+            return;
+        }
+
+        if (Time.time >= nextEvacuationRefreshTime)
+        {
+            nextEvacuationRefreshTime = Time.time + evacuationPathRefreshInterval;
+            TrySetDestination(evacuationTarget.position);
         }
     }
 
@@ -231,7 +288,11 @@ public class CustomerMoveAction : MonoBehaviour
     {
         if (NavMesh.SamplePosition(targetPoint, out NavMeshHit navHit, navMeshSampleRadius, NavMesh.AllAreas))
         {
-            agent.SetDestination(navHit.position);
+            if (!agent.SetDestination(navHit.position))
+            {
+                return false;
+            }
+
             if (wander != null)
             {
                 wander.NotifyExternalDestinationSet();
@@ -241,5 +302,13 @@ public class CustomerMoveAction : MonoBehaviour
         }
 
         return false;
+    }
+
+    void SetWanderExternalControl(bool controlled)
+    {
+        if (wander != null)
+        {
+            wander.SetExternalControl(controlled);
+        }
     }
 }

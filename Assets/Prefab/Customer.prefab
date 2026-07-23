@@ -14,10 +14,9 @@ GameObject:
   - component: {fileID: 8664879121066289375}
   - component: {fileID: 1149100838810052680}
   - component: {fileID: 2862545072391375604}
-  - component: {fileID: 3774874521569829622}
   m_Layer: 0
   m_Name: Customer
-  m_TagString: Untagged
+  m_TagString: Customer
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -125,7 +124,7 @@ NavMeshAgent:
   m_Radius: 0.5000001
   m_Speed: 3.5
   m_Acceleration: 8
-  avoidancePriority: 50
+  avoidancePriority: 60
   m_AngularSpeed: 120
   m_StoppingDistance: 0
   m_AutoTraverseOffMeshLink: 1
@@ -147,31 +146,63 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7f84a5d4ed6a2df4f865a958a8680b95, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  agent: {fileID: 1149100838810052680}
-  wanderRadius: 5
-  waitTimeMin: 1
-  waitTimeMax: 3
-  destinationTolerance: 0.5
-  maxSampleAttempts: 20
---- !u!114 &3774874521569829622
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5704863088491175005}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: c5d7b31782f84e24b9ac98dcaf0d8b9d, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  agent: {fileID: 1149100838810052680}
-  wander: {fileID: 2862545072391375604}
-  maxMoveDistance: 20
-  navMeshSampleRadius: 2
-  aimLayerMask:
+  knowledgeMode: 2
+  customerType: 0
+  goalTag: Exit
+  findGoalsByTagOnStart: 1
+  knownGoalsManual: []
+  autoPickRandomSubset: 1
+  randomSubsetSize: 2
+  fireAvoidanceDistance: 5
+  fireCheckInterval: 0.2
+  goalBlockedDistance: 5
+  panicProbability: 0.3
+  senseRadius: 12
+  senseInterval: 0.35
+  requireLineOfSight: 0
+  lineOfSightObstacles:
     serializedVersion: 2
-    m_Bits: 59
-  fallbackSamples: 10
-  commandDuration: 8
-  destinationRefreshDistance: 1.5
+    m_Bits: 4294967295
+  eyeHeight: 1.6
+  wanderRadius: 8
+  wanderRadiusMax: 25
+  wanderRadiusGrowth: 1.6
+  wanderArriveTolerance: 0.4
+  wanderRepathInterval: 0.9
+  idleAfterWanderMin: 0
+  idleAfterWanderMax: 0
+  wanderHistoryRadius: 4
+  leaderTag: Customer
+  employeeTag: Employee
+  leaderSenseRadius: 15
+  leaderMinSpeed: 0.2
+  leaderAcquireInterval: 0.5
+  leaderLoseDistance: 22
+  followBackDistance: 1.2
+  followSideOffset: 0.6
+  followRepathInterval: 0.25
+  employeeSenseInterval: 0.5
+  repathInterval: 0.3
+  arriveTolerance: 0.3
+  areaMask: -1
+  preferReachableOnly: 1
+  allowPartialPathFallback: 1
+  snapAgentToNavMeshOnStart: 1
+  agentSnapMaxDistance: 2
+  goalSampleMaxDistance: 2
+  destroyOnArrive: 1
+  destroyDelay: 0
+  debugLogs: 0
+  drawGizmos: 1
+  childPanicMultiplier: 2.5
+  elderlySpeedMultiplier: 0.5
+  disabledSenseMultiplier: 0.35
+  disabledAreaMask: -1
+  normalcyBiasIdleMin: 15
+  normalcyBiasIdleMax: 40
+  normalcyBiasSpeedMultiplier: 0.25
+  stuckSpeedThreshold: 0.05
+  stuckMoveEpsilon: 0.1
+  stuckCheckInterval: 0.6
+  taughtDepartureSpread: 0
+  congestionSideStepDistance: 1.5

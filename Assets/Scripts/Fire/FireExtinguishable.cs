@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.AI;
 
 public class FireExtinguishable : MonoBehaviour
 {
@@ -10,6 +11,8 @@ public class FireExtinguishable : MonoBehaviour
     Vector3 initialScale;
     float sprayedTime;
     bool extinguished;
+
+    public bool IsExtinguished => extinguished;
 
     void Awake()
     {
@@ -76,6 +79,12 @@ public class FireExtinguishable : MonoBehaviour
             {
                 item.enabled = false;
             }
+        }
+
+        NavMeshObstacle[] obstacles = GetComponentsInChildren<NavMeshObstacle>();
+        foreach (NavMeshObstacle obstacle in obstacles)
+        {
+            obstacle.enabled = false;
         }
 
         if (disableWholeObject)

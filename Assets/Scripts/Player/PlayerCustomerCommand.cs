@@ -72,9 +72,9 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     void SendCommandToNearbyCustomers(Vector3 aimDirection)
     {
-        CustomerMoveAction[] customerActions = FindObjectsOfType<CustomerMoveAction>();
+        CustomerWander[] customerActions = FindObjectsOfType<CustomerWander>();
 
-        foreach (CustomerMoveAction action in customerActions)
+        foreach (CustomerWander action in customerActions)
         {
             if (action == null)
             {
@@ -92,8 +92,8 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     void ToggleLeadNearbyCustomers()
     {
-        CustomerMoveAction[] customerActions = FindObjectsOfType<CustomerMoveAction>();
-        CustomerMoveAction[] nearbyCustomers = GetNearbyCustomers(customerActions);
+        CustomerWander[] customerActions = FindObjectsOfType<CustomerWander>();
+        CustomerWander[] nearbyCustomers = GetNearbyCustomers(customerActions);
 
         if (nearbyCustomers.Length == 0)
         {
@@ -103,7 +103,7 @@ public class PlayerCustomerCommand : MonoBehaviour
 
         bool shouldStartLeading = false;
 
-        foreach (CustomerMoveAction action in nearbyCustomers)
+        foreach (CustomerWander action in nearbyCustomers)
         {
             if (action != null && !action.IsFollowing(transform))
             {
@@ -122,11 +122,11 @@ public class PlayerCustomerCommand : MonoBehaviour
         StopLeadingFollowers(customerActions);
     }
 
-    CustomerMoveAction[] GetNearbyCustomers(CustomerMoveAction[] customerActions)
+    CustomerWander[] GetNearbyCustomers(CustomerWander[] customerActions)
     {
         int nearbyCount = 0;
 
-        foreach (CustomerMoveAction action in customerActions)
+        foreach (CustomerWander action in customerActions)
         {
             if (IsCustomerInCommandRange(action))
             {
@@ -134,10 +134,10 @@ public class PlayerCustomerCommand : MonoBehaviour
             }
         }
 
-        CustomerMoveAction[] nearbyCustomers = new CustomerMoveAction[nearbyCount];
+        CustomerWander[] nearbyCustomers = new CustomerWander[nearbyCount];
         int index = 0;
 
-        foreach (CustomerMoveAction action in customerActions)
+        foreach (CustomerWander action in customerActions)
         {
             if (IsCustomerInCommandRange(action))
             {
@@ -149,7 +149,7 @@ public class PlayerCustomerCommand : MonoBehaviour
         return nearbyCustomers;
     }
 
-    bool IsCustomerInCommandRange(CustomerMoveAction action)
+    bool IsCustomerInCommandRange(CustomerWander action)
     {
         if (action == null)
         {
@@ -160,11 +160,11 @@ public class PlayerCustomerCommand : MonoBehaviour
         return distance <= commandRadius;
     }
 
-    void StartLeadingCustomers(CustomerMoveAction[] customers)
+    void StartLeadingCustomers(CustomerWander[] customers)
     {
         int followSlot = 0;
 
-        foreach (CustomerMoveAction action in customers)
+        foreach (CustomerWander action in customers)
         {
             if (action != null && action.FollowTarget(transform, followSlot))
             {
@@ -173,9 +173,9 @@ public class PlayerCustomerCommand : MonoBehaviour
         }
     }
 
-    void StopLeadingFollowers(CustomerMoveAction[] customers)
+    void StopLeadingFollowers(CustomerWander[] customers)
     {
-        foreach (CustomerMoveAction action in customers)
+        foreach (CustomerWander action in customers)
         {
             if (action != null && action.IsFollowing(transform))
             {

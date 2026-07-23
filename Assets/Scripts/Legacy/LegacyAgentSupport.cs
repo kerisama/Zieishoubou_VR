@@ -1,0 +1,234 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.AI;
+
+public interface IScheduledAgent
+{
+    bool IsActive();
+    void ScheduledTick();
+}
+
+public class AgentDeathState : MonoBehaviour
+{
+    public bool IsDead { get; private set; }
+
+    public void MarkDead()
+    {
+        IsDead = true;
+    }
+}
+
+public class AgentRegistry : MonoBehaviour
+{
+    public sealed class CustomerRecord
+    {
+        public CustomerAgentMove Agent;
+        public Transform Transform;
+        public NavMeshAgent Nav;
+        public AgentDeathState Death;
+        public bool IsAlive => Agent != null && Agent.isActiveAndEnabled &&
+                               (Death == null || !Death.IsDead);
+    }
+
+    public sealed class EmployeeRecord
+    {
+        public EmployeeAgentMove Agent;
+        public Transform Transform;
+        public NavMeshAgent Nav;
+        public AgentDeathState Death;
+        public bool IsAlive => Agent != null && Agent.isActiveAndEnabled &&
+                               (Death == null || !Death.IsDead);
+    }
+
+    public static AgentRegistry Instance { get; private set; }
+    public readonly List<CustomerRecord> Customers = new List<CustomerRecord>();
+    public readonly List<EmployeeRecord> Employees = new List<EmployeeRecord>();
+    public readonly List<Transform> Goals = new List<Transform>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Create()
+    {
+        if (Instance == null)
+        {
+            new GameObject("Agent Registry").AddComponent<AgentRegistry>();
+        }
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void RegisterSceneGoals()
+    {
+        if (Instance == null) return;
+        Instance.Goals.Clear();
+        foreach (GameObject exit in GameObject.FindGameObjectsWithTag("Exit"))
+        {
+            Instance.RegisterGoal(exit.transform);
+        }
+    }
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        Instance = this;
+        DontDestroyOnLoad(gameObject);
+    }
+
+    public void Register(CustomerAgentMove customer)
+    {
+        if (customer == null || Customers.Exists(item => item.Agent == customer)) return;
+        Customers.Add(new CustomerRecord
+        {
+            Agent = customer,
+            Transform = customer.transform,
+            Nav = customer.GetComponent<NavMeshAgent>(),
+            Death = customer.GetComponent<AgentDeathState>()
+        });
+    }
+
+    public void Register(EmployeeAgentMove employee)
+    {
+        if (employee == null || Employees.Exists(item => item.Agent == employee)) return;
+        Employees.Add(new EmployeeRecord
+        {
+            Agent = employee,
+            Transform = employee.transform,
+            Nav = employee.GetComponent<NavMeshAgent>(),
+            Death = employee.GetComponent<AgentDeathState>()
+        });
+    }
+
+    public void Unregister(CustomerAgentMove customer)
+    {
+        Customers.RemoveAll(item => item.Agent == null || item.Agent == customer);
+    }
+
+    public void Unregister(EmployeeAgentMove employee)
+    {
+        Employees.RemoveAll(item => item.Agent == null || item.Agent == employee);
+    }
+
+    public void RegisterGoal(Transform goal)
+    {
+        if (goal != null && !Goals.Contains(goal)) Goals.Add(goal);
+    }
+}
+
+public class AgentUpdateScheduler : MonoBehaviour
+{
+    public static AgentUpdateScheduler Instance { get; private set; }
+    readonly List<IScheduledAgent> agents = new List<IScheduledAgent>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Create()
+    {
+        if (Instance == null)
+        {
+            new GameObject("Agent Update Scheduler").AddComponent<AgentUpdateScheduler>();
+        }
+    }
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        Instance = this;
+        DontDestroyOnLoad(gameObject);
+    }
+
+    void Update()
+    {
+        for (int i = agents.Count - 1; i >= 0; i--)
+        {
+            IScheduledAgent scheduled = agents[i];
+            if (scheduled == null)
+            {
+                agents.RemoveAt(i);
+            }
+            else if (scheduled.IsActive())
+            {
+                scheduled.ScheduledTick();
+            }
+        }
+    }
+
+    public void Register(IScheduledAgent scheduled)
+    {
+        if (scheduled != null && !agents.Contains(scheduled)) agents.Add(scheduled);
+    }
+
+    public void Unregister(IScheduledAgent scheduled)
+    {
+        agents.Remove(scheduled);
+    }
+}
+
+public class FireSpreadManager : MonoBehaviour
+{
+    public static FireSpreadManager Instance { get; private set; }
+    readonly List<Vector3> flamePositions = new List<Vector3>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Create()
+    {
+        if (Instance == null)
+        {
+            new GameObject("Fire Spread Manager").AddComponent<FireSpreadManager>();
+        }
+    }
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        Instance = this;
+        DontDestroyOnLoad(gameObject);
+    }
+
+    public IReadOnlyList<Vector3> GetAllFlamePositions()
+    {
+        flamePositions.Clear();
+        foreach (GameObject fire in GameObject.FindGameObjectsWithTag("Fire"))
+        {
+            FireExtinguishable state = fire.GetComponentInParent<FireExtinguishable>();
+            if (fire.activeInHierarchy && (state == null || !state.IsExtinguished))
+            {
+                flamePositions.Add(fire.transform.position);
+            }
+        }
+
+        return flamePositions;
+    }
+
+    public float GetDistanceToNearestFire(Vector3 position)
+    {
+        float nearest = float.PositiveInfinity;
+        foreach (Vector3 flame in GetAllFlamePositions())
+        {
+            nearest = Mathf.Min(nearest, Vector3.Distance(position, flame));
+        }
+
+        return nearest;
+    }
+
+    public bool IsGoalBlockedByFire(Vector3 position, float distance)
+    {
+        return IsPositionNearFire(position, distance);
+    }
+
+    public bool IsPositionNearFire(Vector3 position, float distance)
+    {
+        return GetDistanceToNearestFire(position) < distance;
+    }
+}
