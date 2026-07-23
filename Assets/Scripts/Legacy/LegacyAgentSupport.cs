@@ -174,6 +174,7 @@ public class FireSpreadManager : MonoBehaviour
 {
     public static FireSpreadManager Instance { get; private set; }
     readonly List<Vector3> flamePositions = new List<Vector3>();
+    int flamePositionsCachedFrame = -1;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Create()
@@ -198,6 +199,14 @@ public class FireSpreadManager : MonoBehaviour
 
     public IReadOnlyList<Vector3> GetAllFlamePositions()
     {
+        // 同一フレーム内では複数のエージェント・複数箇所から呼ばれるため、
+        // フレーム単位でキャッシュしFindGameObjectsWithTagの呼び出し回数を抑える
+        if (flamePositionsCachedFrame == Time.frameCount)
+        {
+            return flamePositions;
+        }
+
+        flamePositionsCachedFrame = Time.frameCount;
         flamePositions.Clear();
         foreach (GameObject fire in GameObject.FindGameObjectsWithTag("Fire"))
         {

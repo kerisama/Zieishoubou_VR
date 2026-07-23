@@ -694,7 +694,8 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         // 正常性バイアス: 出口を見つけても自発的に向かわない
-        if (nearestGoalInRange != null && !isNormalcyBias)
+        // 従業員に追従中は、出口を感知しただけで隊列を離脱させない（EvaluateAndSetBestDestinationと同じガード）
+        if (nearestGoalInRange != null && !isNormalcyBias && !isFollowingEmployee)
         {
             bool isSafe = FireSpreadManager.Instance == null ||
                 !FireSpreadManager.Instance.IsGoalBlockedByFire(nearestGoalInRange.position, goalBlockedDistance);
@@ -1249,12 +1250,13 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
 
     // ====== 外部API ======
 
-    public void SetLeader(Transform newLeader)
+    public bool SetLeader(Transform newLeader)
     {
-        SetLeader(newLeader, -1);
+        return SetLeader(newLeader, -1);
     }
 
-    public void SetLeader(Transform newLeader, int followSlot)
+    /// <returns>リーダー設定が実際に反映されたか（既に別の従業員を検知済みの場合は拒否されfalseを返す）</returns>
+    public bool SetLeader(Transform newLeader, int followSlot)
     {
         if (newLeader == null)
         {
@@ -1266,7 +1268,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
             else
             { knowledgeMode = KnowledgeMode.NoneKnownSearch; ForceNewWanderDestination(true); }
             Log($"{name}: Leader released");
-            return;
+            return true;
         }
 
         bool isEmployee = newLeader.CompareTag(employeeTag);
@@ -1274,7 +1276,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         {
             if (firstDetectedEmployee == null) firstDetectedEmployee = newLeader;
             if (firstDetectedEmployee != newLeader)
-            { Log($"{name}: Rejecting leader {newLeader.name}"); return; }
+            { Log($"{name}: Rejecting leader {newLeader.name}"); return false; }
         }
 
         assignedLeader = newLeader;
@@ -1292,6 +1294,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
 
         knowledgeMode   = KnowledgeMode.NoneKnownFollow;
         hasWanderTarget = false;
+        return true;
     }
 
     public void TeachGoalKnowledge(List<Transform> goals, Transform teacher = null)

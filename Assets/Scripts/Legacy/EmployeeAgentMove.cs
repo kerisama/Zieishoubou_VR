@@ -441,8 +441,12 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         int actualSize = Mathf.Min(targetSize, candidates.Count);
         for (int i = 0; i < actualSize; i++)
         {
-            followers.Add(candidates[i]);
-            candidates[i].SetLeader(transform, i);
+            // 既に別の従業員を検知済みの客はSetLeaderが拒否するため、
+            // 成功した客だけをフォロワーとして記録する（実態とのズレ防止）
+            if (candidates[i].SetLeader(transform, followers.Count))
+            {
+                followers.Add(candidates[i]);
+            }
         }
 
         groupAcquired = followers.Count > 0;
@@ -682,8 +686,11 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
                 var rec = customers[i];
                 if (!rec.IsAlive) continue;
                 if ((rec.Transform.position - transform.position).sqrMagnitude > radiusSqr) continue;
-                followers.Add(rec.Agent);
-                rec.Agent.SetLeader(transform, followers.Count - 1);
+                // SetLeaderが拒否されたら（既に別の従業員を検知済み）フォロワーに数えない
+                if (rec.Agent.SetLeader(transform, followers.Count))
+                {
+                    followers.Add(rec.Agent);
+                }
             }
         }
 

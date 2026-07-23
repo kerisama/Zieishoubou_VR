@@ -21,6 +21,7 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     LineRenderer commandIndicator;
     float commandIndicatorEndTime;
+    bool isLeading;
 
     void Awake()
     {
@@ -93,6 +94,14 @@ public class PlayerCustomerCommand : MonoBehaviour
     void LeadNearbyCustomers()
     {
         CustomerWander[] customerActions = FindObjectsOfType<CustomerWander>();
+
+        if (isLeading)
+        {
+            StopLeadingFollowers(customerActions);
+            isLeading = false;
+            return;
+        }
+
         CustomerWander[] nearbyCustomers = GetNearbyCustomers(customerActions);
 
         if (nearbyCustomers.Length == 0)
@@ -153,6 +162,8 @@ public class PlayerCustomerCommand : MonoBehaviour
                 followSlot++;
             }
         }
+
+        isLeading = followSlot > 0;
     }
 
     void StopLeadingFollowers(CustomerWander[] customers)
