@@ -70,3 +70,5 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+Assets/Fonts/NotoSansJP-VariableFont_wght.ttf
+Assets/Fonts/NotoSansJP-VariableFont_wght SDF.asset
