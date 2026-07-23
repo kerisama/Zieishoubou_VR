@@ -387,7 +387,8 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         // ---- Stuck 監視 ----
         StuckWatchdog();
 
-        // ---- Goal 到着で消滅 ----
+        // NavMesh上の目的地点への到着だけでは消滅させない。
+        // 実際の避難完了と消滅は Exit トリガーへの接触時だけ行う。
         if (hasActiveDestination &&
             agent.hasPath &&
             !agent.pathPending &&
@@ -396,7 +397,6 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
             agent.velocity.sqrMagnitude < 0.01f)
         {
             hasActiveDestination = false;
-            if (destroyOnArrive) Destroy(gameObject, destroyDelay);
         }
     }
 
@@ -889,7 +889,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
 
     void FollowLeaderTick()
     {
-        if (!leader || !leaderAgent)
+        if (!leader)
         {
             leader = null; leaderAgent = null; assignedLeader = null; isFollowingEmployee = false;
             if (playerFollowCommandActive)
@@ -900,7 +900,8 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
             return;
         }
 
-        if (!leaderAgent.hasPath || leaderAgent.velocity.magnitude < leaderMinSpeed)
+        if (leaderAgent != null &&
+            (!leaderAgent.hasPath || leaderAgent.velocity.magnitude < leaderMinSpeed))
         {
             float dist = Vector3.Distance(transform.position, leader.position);
             float waitDist = isFollowingEmployee ? 8f : 2.5f;
@@ -917,7 +918,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         float backDistance = followBackDistance;
         float sideDistance = followSideOffset * sideSign;
 
-        if (isFollowingEmployee && assignedFollowSlot >= 0)
+        if ((isFollowingEmployee || playerFollowCommandActive) && assignedFollowSlot >= 0)
         {
             int row = assignedFollowSlot / 2;
             int column = assignedFollowSlot % 2 == 0 ? -1 : 1;
@@ -929,14 +930,22 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
                         - fwd.normalized * backDistance
                         + Vector3.Cross(Vector3.up, fwd).normalized * sideDistance;
 
-        if (NavMesh.SamplePosition(target, out var hit, 1.8f, areaMask))
+        bool foundFollowPoint = NavMesh.SamplePosition(target, out NavMeshHit hit, 2.5f, areaMask);
+        if (!foundFollowPoint && playerFollowCommandActive)
+        {
+            foundFollowPoint = NavMesh.SamplePosition(leader.position, out hit, 5f, areaMask);
+        }
+
+        if (foundFollowPoint)
         {
             agent.SetDestination(hit.position);
             agent.isStopped = false;
             hasActiveDestination = false;
         }
 
-        float maxDist = isFollowingEmployee ? (leaderLoseDistance * 2f) : leaderLoseDistance;
+        float maxDist = (isFollowingEmployee || playerFollowCommandActive)
+            ? leaderLoseDistance * 2f
+            : leaderLoseDistance;
         if (!playerFollowCommandActive &&
             Vector3.Distance(transform.position, leader.position) > maxDist)
         {
@@ -1360,19 +1369,41 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         direction.y = 0f;
         if (!agent || !agent.isOnNavMesh || direction.sqrMagnitude <= 0.001f) return false;
 
-        Vector3 destination = transform.position + direction.normalized * 20f;
-        if (!NavMesh.SamplePosition(destination, out NavMeshHit hit, goalSampleMaxDistance, areaMask))
-            return false;
-
         agent.ResetPath();
         agent.isStopped = false;
         playerFollowCommandActive = false;
-        playerMoveCommandActive = agent.SetDestination(hit.position);
         hasActiveDestination = false;
         assignedLeader = null;
         leader = null;
         leaderAgent = null;
-        return playerMoveCommandActive;
+
+        Vector3 normalizedDirection = direction.normalized;
+        for (float distance = 20f; distance >= 2f; distance -= 2f)
+        {
+            Vector3 destination = transform.position + normalizedDirection * distance;
+            if (!NavMesh.SamplePosition(destination, out NavMeshHit hit,
+                goalSampleMaxDistance, areaMask))
+            {
+                continue;
+            }
+
+            NavMeshPath commandPath = new NavMeshPath();
+            if (!agent.CalculatePath(hit.position, commandPath) ||
+                commandPath.status == NavMeshPathStatus.PathInvalid)
+            {
+                continue;
+            }
+
+            playerMoveCommandActive = agent.SetDestination(hit.position);
+            if (playerMoveCommandActive)
+            {
+                return true;
+            }
+        }
+
+        playerMoveCommandActive = false;
+        ResumeAutonomousMovement();
+        return false;
     }
 
     public bool FollowTarget(Transform target, int slotIndex)
@@ -1381,6 +1412,11 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         playerMoveCommandActive = false;
         SetLeader(target, slotIndex);
         playerFollowCommandActive = leader == target;
+        if (playerFollowCommandActive)
+        {
+            agent.isStopped = false;
+            FollowLeaderTick();
+        }
         return leader == target;
     }
 

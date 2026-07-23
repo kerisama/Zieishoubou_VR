@@ -190,7 +190,7 @@ MonoBehaviour:
   snapAgentToNavMeshOnStart: 1
   agentSnapMaxDistance: 2
   goalSampleMaxDistance: 2
-  destroyOnArrive: 1
+  destroyOnArrive: 0
   destroyDelay: 0
   debugLogs: 0
   drawGizmos: 1

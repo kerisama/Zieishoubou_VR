@@ -44,7 +44,7 @@ public class PlayerCustomerCommand : MonoBehaviour
 
         if (WasLeadPressed())
         {
-            ToggleLeadNearbyCustomers();
+            LeadNearbyCustomers();
         }
 
         UpdateCommandIndicator();
@@ -90,36 +90,18 @@ public class PlayerCustomerCommand : MonoBehaviour
         }
     }
 
-    void ToggleLeadNearbyCustomers()
+    void LeadNearbyCustomers()
     {
         CustomerWander[] customerActions = FindObjectsOfType<CustomerWander>();
         CustomerWander[] nearbyCustomers = GetNearbyCustomers(customerActions);
 
         if (nearbyCustomers.Length == 0)
         {
-            StopLeadingFollowers(customerActions);
             return;
         }
 
-        bool shouldStartLeading = false;
-
-        foreach (CustomerWander action in nearbyCustomers)
-        {
-            if (action != null && !action.IsFollowing(transform))
-            {
-                shouldStartLeading = true;
-                break;
-            }
-        }
-
-        if (shouldStartLeading)
-        {
-            StartLeadingCustomers(nearbyCustomers);
-            ShowLeadIndicator();
-            return;
-        }
-
-        StopLeadingFollowers(customerActions);
+        StartLeadingCustomers(nearbyCustomers);
+        ShowLeadIndicator();
     }
 
     CustomerWander[] GetNearbyCustomers(CustomerWander[] customerActions)
