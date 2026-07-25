@@ -4770,6 +4770,7 @@ GameObject:
   - component: {fileID: 7038619903159199295}
   - component: {fileID: 3956042960392308574}
   - component: {fileID: 8123947561204389176}
+  - component: {fileID: 5564770210939847866}
   m_Layer: 0
   m_Name: LargeFlames
   m_TagString: Fire
@@ -9687,3 +9688,19 @@ MonoBehaviour:
   blockedMargin: 2
   unextinguishableArea: 12
   unextinguishableHeight: 3
+--- !u!114 &5564770210939847866
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1901245927194888}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 605d484f627a4d988adac432fc4f69c3, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  smokePrefab: {fileID: 1273915125232972, guid: 2acf0c57654d1e54b8744262037591e2, type: 3}
+  smokeRiseSpeed: 0.6
+  maxSmokeHeight: 3
+  groundFogPrefab: {fileID: 1269120730060968, guid: d4cbe7c6daa2aab47af2ed9c76707211, type: 3}
