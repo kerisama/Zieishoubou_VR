@@ -346,7 +346,8 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
                     if (firstDetectedEmployee != null && firstDetectedEmployee.gameObject.activeInHierarchy)
                     {
                         float d = Vector3.Distance(transform.position, firstDetectedEmployee.position);
-                        if (d <= senseRadius * 1.5f)
+                        if (d <= senseRadius * 1.5f &&
+                            AllowsAutomaticFollow(firstDetectedEmployee))
                         {
                             SetLeader(firstDetectedEmployee);
                             Log($"{name}: Re-following first detected employee {firstDetectedEmployee.name}");
@@ -740,7 +741,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
                 if (!isFollowingEmployee && knowledgeMode == KnowledgeMode.NoneKnownFollow)
                 {
                     float d = Vector3.Distance(transform.position, firstDetectedEmployee.position);
-                    if (d <= senseRadius)
+                    if (d <= senseRadius && AllowsAutomaticFollow(firstDetectedEmployee))
                     {
                         SetLeader(firstDetectedEmployee);
                         Log($"{name}: Auto-following detected employee {firstDetectedEmployee.name}");
@@ -774,12 +775,20 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         {
             firstDetectedEmployee = closestEmployee;
             Log($"{name}: First employee detected: {closestEmployee.name}");
-            if (knowledgeMode == KnowledgeMode.NoneKnownFollow)
+            if (knowledgeMode == KnowledgeMode.NoneKnownFollow &&
+                AllowsAutomaticFollow(closestEmployee))
             {
                 SetLeader(closestEmployee);
                 Log($"{name}: Auto-following detected employee {closestEmployee.name}");
             }
         }
+    }
+
+    bool AllowsAutomaticFollow(Transform employee)
+    {
+        if (employee == null) return false;
+        var employeeAgent = employee.GetComponent<EmployeeAgentMove>();
+        return employeeAgent == null || employeeAgent.AllowsAutomaticCustomerFollow();
     }
 
     // ====== 徘徊 ======
@@ -1074,7 +1083,8 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
             if (firstDetectedEmployee != null && firstDetectedEmployee.gameObject.activeInHierarchy)
             {
                 float d = Vector3.Distance(transform.position, firstDetectedEmployee.position);
-                if (d <= senseRadius * 1.5f)
+                if (d <= senseRadius * 1.5f &&
+                    AllowsAutomaticFollow(firstDetectedEmployee))
                 {
                     SetLeader(firstDetectedEmployee);
                     Log($"{name}: Stuck - Re-following first detected employee {firstDetectedEmployee.name}");
@@ -1325,7 +1335,11 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
 
         if (myKnownGoals.Count > 0 && knowledgeMode != KnowledgeMode.AllKnown)
         {
-            bool shouldStartDeparture = knowledgeMode != KnowledgeMode.PartialKnown && !waitingToDepart;
+            // PartialKnown の客でも、従業員から新しい出口を学んだ場合は目的地を再評価する。
+            // 以前はモード遷移時しか評価されず、先に選んだ（より遠い）出口を維持していた。
+            bool shouldStartDeparture =
+                !waitingToDepart &&
+                (knowledgeMode != KnowledgeMode.PartialKnown || learnedCount > 0);
             knowledgeMode = KnowledgeMode.PartialKnown;
             leader = null; leaderAgent = null; assignedLeader = null; hasWanderTarget = false;
             agent.avoidancePriority = defaultAvoidancePriority;

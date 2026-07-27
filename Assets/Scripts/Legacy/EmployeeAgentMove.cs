@@ -114,6 +114,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     float timerRepath;
     float timerFireCheck;
     float stoppedWhileLeadingTimer;
+    int blockedRecoveryAttempts;
 
     // ---- IScheduledAgent ----
 
@@ -518,7 +519,9 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
                 if (isInEmergencyMode || nearbyCustomerCount >= escapeThreshold)
                     StartEscapingWithGroup();
-                else if (selfEvacuateWhenNoCustomers && nearbyCustomerCount == 0 && ShouldSelfEvacuate())
+                // TeachAndEscape は全体の残存客数に関係なく、
+                // 周囲に客がいなくなったら待機を終えて自己避難する。
+                else if (nearbyCustomerCount == 0)
                     StartSelfEvacuation();
             }
         }
@@ -535,7 +538,13 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             if (timerRepath >= repathInterval)
             {
                 timerRepath = 0f;
-                if (targetGoal != null)
+                if (targetGoal == null || !targetGoal.gameObject.activeInHierarchy)
+                {
+                    // 引率開始時の出口選択に失敗しても、引率状態のまま停止せず再試行する。
+                    RefreshGoalsFromRegistry();
+                    SetDestinationToNearestSafeGoal();
+                }
+                else
                 {
                     if (FireSpreadManager.Instance != null &&
                         FireSpreadManager.Instance.IsGoalBlockedByFire(targetGoal.position, goalBlockedDistance))
@@ -794,16 +803,47 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
     void RecoverIfBlockedByFollowers()
     {
-        if (followers.Count == 0 || targetGoal == null || !hasActiveDestination ||
-            agent.pathPending || agent.remainingDistance <= Mathf.Max(agent.stoppingDistance, 0.5f))
+        if (followers.Count == 0 || targetGoal == null || agent.pathPending)
         {
             stoppedWhileLeadingTimer = 0f;
+            blockedRecoveryAttempts = 0;
+            return;
+        }
+
+        // NavMesh 境界などで経路を失うと remainingDistance が 0 になることがある。
+        // 実際のゴールまで遠い場合は「到着間近」とみなさず、即座に経路を再取得する。
+        float goalDistanceSqr = (transform.position - targetGoal.position).sqrMagnitude;
+        float arrivalDistance = Mathf.Max(agent.stoppingDistance, arriveTolerance) + goalSampleMaxDistance;
+        if (!agent.hasPath || agent.pathStatus == NavMeshPathStatus.PathInvalid)
+        {
+            if (goalDistanceSqr > arrivalDistance * arrivalDistance)
+            {
+                hasActiveDestination = false;
+                blockedRecoveryAttempts++;
+                if (blockedRecoveryAttempts >= 3)
+                {
+                    blockedRecoveryAttempts = 0;
+                    SetDestinationToNearestSafeGoal();
+                }
+                else
+                {
+                    SetDestinationToGoal(targetGoal);
+                }
+            }
+            return;
+        }
+
+        if (agent.remainingDistance <= Mathf.Max(agent.stoppingDistance, 0.5f))
+        {
+            stoppedWhileLeadingTimer = 0f;
+            blockedRecoveryAttempts = 0;
             return;
         }
 
         if (agent.velocity.sqrMagnitude > 0.01f)
         {
             stoppedWhileLeadingTimer = 0f;
+            blockedRecoveryAttempts = 0;
             return;
         }
 
@@ -815,7 +855,16 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
         stoppedWhileLeadingTimer = 0f;
         hasActiveDestination = false;
-        SetDestinationToGoal(targetGoal);
+        blockedRecoveryAttempts++;
+        if (blockedRecoveryAttempts >= 3)
+        {
+            blockedRecoveryAttempts = 0;
+            SetDestinationToNearestSafeGoal();
+        }
+        else
+        {
+            SetDestinationToGoal(targetGoal);
+        }
     }
 
     void CheckGoalArrival()
@@ -894,6 +943,16 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     }
 
     // ====== ユーティリティ ======
+
+    /// <summary>
+    /// NoneKnownFollow の客が自発的に追従してよい状態か。
+    /// TeachAndEscape は集合待ち中に客を足止めしないよう、引率開始後のみ許可する。
+    /// </summary>
+    public bool AllowsAutomaticCustomerFollow()
+    {
+        return behaviorMode == EmployeeBehavior.LeadGroup ||
+               (behaviorMode == EmployeeBehavior.TeachAndEscape && isEscaping);
+    }
 
     static float PathLength(NavMeshPath path)
     {

@@ -13,7 +13,7 @@ GameObject:
   - component: {fileID: 8301994312200117908}
   - component: {fileID: 7033230899274853352}
   - component: {fileID: 3586912594892298731}
-  - component: {fileID: 7441825715967142083}
+  - component: {fileID: 1390175608394699091}
   m_Layer: 0
   m_Name: Employee
   m_TagString: Employee
@@ -134,7 +134,7 @@ NavMeshAgent:
   m_BaseOffset: 1
   m_WalkableMask: 4294967295
   m_ObstacleAvoidanceType: 4
---- !u!114 &7441825715967142083
+--- !u!114 &1390175608394699091
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -143,13 +143,40 @@ MonoBehaviour:
   m_GameObject: {fileID: 6003467580955246595}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6fb0835673234daf9b26363c1c00cbb7, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
-  behaviorMode: 0
+  m_Script: {fileID: 11500000, guid: 646b9a31183942f3a54f58dd12cfb9cc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  behaviorMode: 1
+  fireAvoidanceDistance: 5
+  fireCheckInterval: 0.2
+  goalBlockedDistance: 5
+  emergencySearchRadiusMultiplier: 1.5
   goalTag: Exit
   findGoalsByTagOnStart: 1
-  fireAvoidanceDistance: 5
-  goalBlockedDistance: 5
-  customerSearchRadius: 15
-  destroyOnArrive: 0
+  knownGoals: []
+  leadGroupMinSize: 5
+  leadGroupMaxSize: 10
+  customerSearchRadius: 20
+  customerTag: Customer
+  checkFollowersInterval: 1
+  followerMaxDistance: 15
+  selfEvacuateWhenNoCustomers: 1
+  customerSearchInterval: 1.5
+  minRemainingCustomersToEvacuate: 0
+  teachRadius: 10
+  teachInterval: 0.5
+  nearbyCustomerRadius: 8
+  escapeThreshold: 10
+  countCustomersInterval: 0.8
+  repathInterval: 0.3
+  arriveTolerance: 0.3
+  areaMask: -1
+  goalSampleMaxDistance: 2
+  snapAgentToNavMeshOnStart: 1
+  agentSnapMaxDistance: 2
+  destroyOnArrive: 1
+  destroyDelay: 0
+  placardRadius: 20
+  placardTeachInterval: 1.5
+  debugLogs: 0
+  drawGizmos: 1

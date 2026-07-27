@@ -13,7 +13,7 @@ GameObject:
   - component: {fileID: 1291155249144915280}
   - component: {fileID: 8664879121066289375}
   - component: {fileID: 1149100838810052680}
-  - component: {fileID: 2862545072391375604}
+  - component: {fileID: 4493376527341921515}
   m_Layer: 0
   m_Name: Customer
   m_TagString: Customer
@@ -134,7 +134,7 @@ NavMeshAgent:
   m_BaseOffset: 1
   m_WalkableMask: 4294967295
   m_ObstacleAvoidanceType: 4
---- !u!114 &2862545072391375604
+--- !u!114 &4493376527341921515
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -143,10 +143,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 5704863088491175005}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7f84a5d4ed6a2df4f865a958a8680b95, type: 3}
+  m_Script: {fileID: 11500000, guid: f2149322133a4c65be886463a7338dc4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  knowledgeMode: 2
+  knowledgeMode: 0
   customerType: 0
   goalTag: Exit
   findGoalsByTagOnStart: 1
@@ -190,7 +190,7 @@ MonoBehaviour:
   snapAgentToNavMeshOnStart: 1
   agentSnapMaxDistance: 2
   goalSampleMaxDistance: 2
-  destroyOnArrive: 0
+  destroyOnArrive: 1
   destroyDelay: 0
   debugLogs: 0
   drawGizmos: 1
