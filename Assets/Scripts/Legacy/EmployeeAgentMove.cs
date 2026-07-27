@@ -21,6 +21,8 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         VoiceOnly,       // 声掛けのみ（移動しない）
         StationAtExit,   // 出口前でスタンバイして声掛け
         Placard,         // プラカードを掲げて広範囲に案内（静止）
+        FireFighterMode, // 消火器を取得して初期消火
+        EmergencyCallMode, // 火災から離れた場所で通報
     }
 
     [Header("従業員の動作モード")]
@@ -77,6 +79,21 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     [Tooltip("情報伝達間隔（秒）")]
     public float placardTeachInterval = 1.5f;
 
+    [Header("FireFighterMode 設定")]
+    public string extinguisherTag = "Extinguisher";
+    public float extinguisherPickupDistance = 1.2f;
+    [Range(2f, 3f)] public float firefightingDistance = 3f;
+    public float extinguisherSprayInterval = 0.15f;
+    public float extinguisherDischargeDuration = 30f;
+    public Transform extinguisherHoldPoint;
+
+    [Header("EmergencyCallMode 設定")]
+    public float callSafeDistance = 10f;
+    public float emergencyCallDuration = 2f;
+    public float fireAlertDelayAfterCall = 30f;
+
+    public static event System.Action<EmployeeAgentMove> FireAlertBroadcast;
+
     [Header("デバッグ")]
     public bool debugLogs = false;
     public bool drawGizmos = true;
@@ -116,6 +133,24 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     float stoppedWhileLeadingTimer;
     int blockedRecoveryAttempts;
 
+    // FireFighterMode / EmergencyCallMode
+    static readonly HashSet<GameObject> reservedExtinguishers = new HashSet<GameObject>();
+    GameObject targetExtinguisher;
+    GameObject heldExtinguisher;
+    Rigidbody heldExtinguisherBody;
+    Collider[] heldExtinguisherColliders;
+    FireExtinguishable targetFire;
+    float timerSpray;
+    float extinguisherDischargeRemaining;
+    LineRenderer employeeSprayLine;
+    float employeeSprayLineUntil;
+    Vector3 emergencyCallPosition;
+    bool hasEmergencyCallPosition;
+    float emergencyCallStartedAt = -1f;
+    bool emergencyCallCompleted;
+    float fireAlertBroadcastAt = -1f;
+    bool fireAlertSent;
+
     // ---- IScheduledAgent ----
 
     public bool IsActive() => isActiveAndEnabled && !(deathState?.IsDead ?? false);
@@ -127,7 +162,9 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         if (timerFireCheck >= fireCheckInterval)
         {
             timerFireCheck = 0f;
-            CheckFireAvoidance();
+            if (behaviorMode != EmployeeBehavior.FireFighterMode &&
+                behaviorMode != EmployeeBehavior.EmergencyCallMode)
+                CheckFireAvoidance();
             UpdateSafeGoals();
         }
 
@@ -138,8 +175,12 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             case EmployeeBehavior.VoiceOnly:      UpdateVoiceOnlyMode();      break;
             case EmployeeBehavior.StationAtExit:  UpdateStationAtExitMode();  break;
             case EmployeeBehavior.Placard:        UpdatePlacardMode();        break;
+            case EmployeeBehavior.FireFighterMode: UpdateFireFighterMode();   break;
+            case EmployeeBehavior.EmergencyCallMode: UpdateEmergencyCallMode(); break;
         }
-        CheckGoalArrival();
+        if (behaviorMode != EmployeeBehavior.FireFighterMode &&
+            behaviorMode != EmployeeBehavior.EmergencyCallMode)
+            CheckGoalArrival();
         RecoverIfBlockedByFollowers();
     }
 
@@ -191,6 +232,8 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             case EmployeeBehavior.VoiceOnly:      InitializeVoiceOnlyMode();      break;
             case EmployeeBehavior.StationAtExit:  InitializeStationAtExitMode();  break;
             case EmployeeBehavior.Placard:        InitializePlacardMode();        break;
+            case EmployeeBehavior.FireFighterMode: InitializeFireFighterMode();   break;
+            case EmployeeBehavior.EmergencyCallMode: InitializeEmergencyCallMode(); break;
         }
 
         AgentRegistry.Instance?.Register(this);
@@ -199,6 +242,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
     protected void OnDestroy()
     {
+        ReleaseExtinguisherReservation();
         AgentRegistry.Instance?.Unregister(this);
         AgentUpdateScheduler.Instance?.Unregister(this);
     }
@@ -707,6 +751,428 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         SetDestinationToNearestSafeGoal();
     }
 
+    // ====== FireFighterMode ======
+
+    void InitializeFireFighterMode()
+    {
+        targetFire = FindNearestActiveFire();
+        FindAndMoveToNearestExtinguisher();
+    }
+
+    void UpdateFireFighterMode()
+    {
+        if (employeeSprayLine && employeeSprayLine.enabled &&
+            Time.time >= employeeSprayLineUntil)
+            employeeSprayLine.enabled = false;
+
+        if (heldExtinguisher == null)
+        {
+            if (targetExtinguisher == null || !targetExtinguisher.activeInHierarchy)
+            {
+                ReleaseExtinguisherReservation();
+                FindAndMoveToNearestExtinguisher();
+                return;
+            }
+
+            Vector3 toExtinguisher = targetExtinguisher.transform.position - transform.position;
+            toExtinguisher.y = 0f;
+            if (toExtinguisher.sqrMagnitude <=
+                extinguisherPickupDistance * extinguisherPickupDistance)
+            {
+                PickUpTargetExtinguisher();
+                targetFire = FindNearestActiveFire();
+                MoveToFirefightingPosition();
+                return;
+            }
+
+            RepathToPosition(targetExtinguisher.transform.position, goalSampleMaxDistance);
+            return;
+        }
+
+        if (targetFire == null || targetFire.IsExtinguished ||
+            (targetFire.IsUnextinguishable && !targetFire.absolutelyExtinguishable))
+        {
+            targetFire = FindNearestActiveFire();
+            if (targetFire == null)
+            {
+                agent.ResetPath();
+                agent.isStopped = true;
+                return;
+            }
+            MoveToFirefightingPosition();
+        }
+
+        Vector3 firePosition = targetFire.transform.position;
+        Vector3 fireAimPoint = GetFireBaseAimPoint(targetFire);
+        Vector3 toFire = firePosition - transform.position;
+        toFire.y = 0f;
+        float effectiveDistance = GetEffectiveFirefightingDistance();
+        if (toFire.magnitude > effectiveDistance + 0.35f)
+        {
+            if (RepathTimerElapsed()) MoveToFirefightingPosition();
+            return;
+        }
+
+        agent.ResetPath();
+        agent.isStopped = true;
+        if (toFire.sqrMagnitude > 0.001f)
+        {
+            Vector3 aimDirection = fireAimPoint - GetExtinguisherNozzlePosition();
+            aimDirection.y = Mathf.Min(aimDirection.y, 0f);
+            Quaternion look = Quaternion.LookRotation(aimDirection.normalized, Vector3.up);
+            transform.rotation = Quaternion.RotateTowards(
+                transform.rotation, look, agent.angularSpeed * Time.deltaTime);
+        }
+
+        if (extinguisherDischargeRemaining <= 0f)
+        {
+            if (employeeSprayLine) employeeSprayLine.enabled = false;
+            return;
+        }
+
+        extinguisherDischargeRemaining =
+            Mathf.Max(0f, extinguisherDischargeRemaining - Time.deltaTime);
+        // 消火量は噴射中の毎フレーム加算する。表示エフェクトだけを間引く。
+        targetFire.ReceiveExtinguisherSpray();
+        timerSpray += Time.deltaTime;
+        if (timerSpray >= extinguisherSprayInterval)
+        {
+            timerSpray = 0f;
+            ShowEmployeeExtinguisherSpray(fireAimPoint);
+        }
+    }
+
+    void FindAndMoveToNearestExtinguisher()
+    {
+        GameObject nearest = null;
+        float nearestSqr = Mathf.Infinity;
+        GameObject[] extinguishers;
+        try { extinguishers = GameObject.FindGameObjectsWithTag(extinguisherTag); }
+        catch (UnityException)
+        {
+            Debug.LogWarning($"{name}: Extinguisher tag '{extinguisherTag}' is not defined.", this);
+            return;
+        }
+
+        foreach (GameObject item in extinguishers)
+        {
+            if (!item || !item.activeInHierarchy || reservedExtinguishers.Contains(item)) continue;
+            float sqr = (transform.position - item.transform.position).sqrMagnitude;
+            if (sqr < nearestSqr) { nearestSqr = sqr; nearest = item; }
+        }
+
+        targetExtinguisher = nearest;
+        if (nearest == null)
+        {
+            Debug.LogWarning($"{name}: No available extinguisher found.", this);
+            return;
+        }
+        reservedExtinguishers.Add(nearest);
+        SetDestinationNear(nearest.transform.position, goalSampleMaxDistance);
+    }
+
+    void PickUpTargetExtinguisher()
+    {
+        heldExtinguisher = targetExtinguisher;
+        targetExtinguisher = null;
+        if (!heldExtinguisher) return;
+
+        if (!extinguisherHoldPoint)
+        {
+            extinguisherHoldPoint = new GameObject("Employee Extinguisher Hold Point").transform;
+            extinguisherHoldPoint.SetParent(transform);
+            extinguisherHoldPoint.localPosition = new Vector3(0.35f, 0.8f, 0.45f);
+            extinguisherHoldPoint.localRotation = Quaternion.identity;
+        }
+
+        heldExtinguisherBody = heldExtinguisher.GetComponent<Rigidbody>();
+        heldExtinguisherColliders = heldExtinguisher.GetComponentsInChildren<Collider>();
+        heldExtinguisher.transform.SetParent(extinguisherHoldPoint);
+        heldExtinguisher.transform.localPosition = Vector3.zero;
+        heldExtinguisher.transform.localRotation = Quaternion.identity;
+        if (heldExtinguisherBody)
+        {
+            heldExtinguisherBody.isKinematic = true;
+            heldExtinguisherBody.useGravity = false;
+            heldExtinguisherBody.linearVelocity = Vector3.zero;
+            heldExtinguisherBody.angularVelocity = Vector3.zero;
+        }
+        SetHeldExtinguisherColliders(false);
+        extinguisherDischargeRemaining = extinguisherDischargeDuration;
+        CreateEmployeeSprayLine();
+    }
+
+    void MoveToFirefightingPosition()
+    {
+        if (!targetFire) return;
+        Vector3 firePosition = targetFire.transform.position;
+        Vector3 away = transform.position - firePosition;
+        away.y = 0f;
+        if (away.sqrMagnitude < 0.01f) away = -transform.forward;
+        float effectiveDistance = GetEffectiveFirefightingDistance();
+
+        Vector3 bestPosition = Vector3.zero;
+        float bestLength = Mathf.Infinity;
+        bool found = false;
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 direction = Quaternion.Euler(0f, i * 45f, 0f) * away.normalized;
+            Vector3 candidate = firePosition + direction * effectiveDistance;
+            if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit,
+                Mathf.Max(goalSampleMaxDistance, 2f), areaMask))
+                continue;
+            if (!NavMesh.CalculatePath(transform.position, hit.position, areaMask, workPath) ||
+                workPath.status != NavMeshPathStatus.PathComplete)
+                continue;
+            float length = PathLength(workPath);
+            if (length < bestLength)
+            {
+                bestLength = length;
+                bestPosition = hit.position;
+                found = true;
+            }
+        }
+
+        if (found) SetDestinationNear(bestPosition, 0.5f);
+        else Debug.LogWarning($"{name}: Cannot reach a firefighting position.", this);
+    }
+
+    float GetEffectiveFirefightingDistance()
+    {
+        float distance = firefightingDistance;
+        if (targetFire)
+        {
+            FireSpreadController spread = targetFire.GetComponent<FireSpreadController>();
+            if (spread)
+                distance = Mathf.Max(distance, spread.CurrentRadius + spread.blockedMargin + agent.radius);
+        }
+        return Mathf.Clamp(distance, 2f, 3f);
+    }
+
+    // ====== EmergencyCallMode ======
+
+    void InitializeEmergencyCallMode()
+    {
+        emergencyCallCompleted = false;
+        emergencyCallStartedAt = -1f;
+        fireAlertBroadcastAt = -1f;
+        fireAlertSent = false;
+        hasEmergencyCallPosition = TryFindEmergencyCallPosition(out emergencyCallPosition);
+        if (hasEmergencyCallPosition)
+            SetDestinationNear(emergencyCallPosition, Mathf.Max(goalSampleMaxDistance, 3f));
+    }
+
+    void UpdateEmergencyCallMode()
+    {
+        if (emergencyCallCompleted)
+        {
+            if (!fireAlertSent && Time.time >= fireAlertBroadcastAt)
+                BroadcastFireAlert();
+            return;
+        }
+        if (!hasEmergencyCallPosition)
+        {
+            hasEmergencyCallPosition = TryFindEmergencyCallPosition(out emergencyCallPosition);
+            if (!hasEmergencyCallPosition) return;
+        }
+
+        float tolerance = Mathf.Max(arriveTolerance, 0.5f);
+        if ((transform.position - emergencyCallPosition).sqrMagnitude > tolerance * tolerance)
+        {
+            RepathToPosition(emergencyCallPosition, Mathf.Max(goalSampleMaxDistance, 3f));
+            return;
+        }
+
+        agent.ResetPath();
+        agent.isStopped = true;
+        if (emergencyCallStartedAt < 0f) emergencyCallStartedAt = Time.time;
+        if (Time.time - emergencyCallStartedAt >= emergencyCallDuration)
+        {
+            emergencyCallCompleted = true;
+            fireAlertBroadcastAt = Time.time + fireAlertDelayAfterCall;
+            Debug.Log($"({name})が通報しました", this);
+        }
+    }
+
+    void BroadcastFireAlert()
+    {
+        fireAlertSent = true;
+        var employees = AgentRegistry.Instance?.Employees;
+        if (employees != null)
+        {
+            for (int i = 0; i < employees.Count; i++)
+            {
+                var record = employees[i];
+                if (record.Agent != null && record.Agent != this && record.IsAlive)
+                    record.Agent.ReceiveFireAlert(this);
+            }
+        }
+
+        GameObject player = GameObject.Find("Player");
+        if (player != null)
+            player.SendMessage("OnEmployeeFireAlert", this, SendMessageOptions.DontRequireReceiver);
+
+        FireAlertBroadcast?.Invoke(this);
+        Debug.Log($"({name})が他の従業員とプレイヤーに火災発生を伝えました", this);
+    }
+
+    public void ReceiveFireAlert(EmployeeAgentMove caller)
+    {
+        if (isInEmergencyMode) return;
+        isInEmergencyMode = true;
+        Debug.Log($"({name})が{caller.name}から火災発生の連絡を受けました", this);
+
+        switch (behaviorMode)
+        {
+            case EmployeeBehavior.LeadGroup:
+                if (!groupAcquired)
+                {
+                    AcquireCustomerGroup(true);
+                    if (groupAcquired) SetDestinationToNearestSafeGoal();
+                }
+                break;
+            case EmployeeBehavior.TeachAndEscape:
+                if (!isEscaping) StartEscapingWithGroup();
+                break;
+            case EmployeeBehavior.VoiceOnly:
+            case EmployeeBehavior.StationAtExit:
+            case EmployeeBehavior.Placard:
+                if (!isSelfEvacuating) StartSelfEvacuation();
+                break;
+        }
+    }
+
+    bool TryFindEmergencyCallPosition(out Vector3 safePosition)
+    {
+        safePosition = transform.position;
+        FireExtinguishable fire = FindNearestActiveFire();
+        if (!fire)
+        {
+            if (!NavMesh.SamplePosition(transform.position, out NavMeshHit current,
+                agentSnapMaxDistance, areaMask)) return false;
+            safePosition = current.position;
+            return true;
+        }
+
+        Vector3 firePosition = fire.transform.position;
+        Vector3 away = transform.position - firePosition;
+        away.y = 0f;
+        if (away.sqrMagnitude < 0.01f) away = -transform.forward;
+
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 direction = Quaternion.Euler(0f, i * 45f, 0f) * away.normalized;
+            Vector3 candidate = firePosition + direction * callSafeDistance;
+            if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit, 4f, areaMask)) continue;
+            if (FireSpreadManager.Instance != null &&
+                FireSpreadManager.Instance.IsPositionNearFire(hit.position, callSafeDistance * 0.8f))
+                continue;
+            if (!NavMesh.CalculatePath(transform.position, hit.position, areaMask, workPath) ||
+                workPath.status != NavMeshPathStatus.PathComplete)
+                continue;
+            safePosition = hit.position;
+            return true;
+        }
+        return false;
+    }
+
+    bool RepathTimerElapsed()
+    {
+        timerRepath += Time.deltaTime;
+        if (timerRepath < repathInterval) return false;
+        timerRepath = 0f;
+        return true;
+    }
+
+    void RepathToPosition(Vector3 position, float sampleDistance)
+    {
+        if (RepathTimerElapsed()) SetDestinationNear(position, sampleDistance);
+    }
+
+    bool SetDestinationNear(Vector3 position, float sampleDistance)
+    {
+        if (!agent || !agent.isOnNavMesh ||
+            !NavMesh.SamplePosition(position, out NavMeshHit hit, sampleDistance, areaMask))
+            return false;
+        agent.ResetPath();
+        agent.isStopped = false;
+        hasActiveDestination = agent.SetDestination(hit.position);
+        return hasActiveDestination;
+    }
+
+    FireExtinguishable FindNearestActiveFire()
+    {
+        FireExtinguishable nearest = null;
+        float nearestSqr = Mathf.Infinity;
+        foreach (FireExtinguishable fire in FindObjectsOfType<FireExtinguishable>())
+        {
+            if (!fire || fire.IsExtinguished ||
+                (fire.IsUnextinguishable && !fire.absolutelyExtinguishable) ||
+                !fire.gameObject.activeInHierarchy) continue;
+            float sqr = (transform.position - fire.transform.position).sqrMagnitude;
+            if (sqr < nearestSqr) { nearestSqr = sqr; nearest = fire; }
+        }
+        return nearest;
+    }
+
+    void SetHeldExtinguisherColliders(bool enabled)
+    {
+        if (heldExtinguisherColliders == null) return;
+        foreach (Collider item in heldExtinguisherColliders)
+            if (item) item.enabled = enabled;
+    }
+
+    void CreateEmployeeSprayLine()
+    {
+        if (employeeSprayLine) return;
+        GameObject lineObject = new GameObject("Employee Extinguisher Spray");
+        lineObject.transform.SetParent(transform);
+        employeeSprayLine = lineObject.AddComponent<LineRenderer>();
+        employeeSprayLine.positionCount = 2;
+        employeeSprayLine.useWorldSpace = true;
+        employeeSprayLine.startWidth = 0.08f;
+        employeeSprayLine.endWidth = 0.02f;
+        employeeSprayLine.startColor = Color.white;
+        employeeSprayLine.endColor = new Color(1f, 1f, 1f, 0f);
+        employeeSprayLine.enabled = false;
+        Shader shader = Shader.Find("Sprites/Default");
+        if (shader) employeeSprayLine.material = new Material(shader);
+    }
+
+    void ShowEmployeeExtinguisherSpray(Vector3 fireRoot)
+    {
+        CreateEmployeeSprayLine();
+        Vector3 start = extinguisherHoldPoint
+            ? extinguisherHoldPoint.position
+            : transform.position + Vector3.up;
+        employeeSprayLine.SetPosition(0, start);
+        employeeSprayLine.SetPosition(1, fireRoot);
+        employeeSprayLine.enabled = true;
+        employeeSprayLineUntil = Time.time + extinguisherSprayInterval * 1.5f;
+    }
+
+    Vector3 GetExtinguisherNozzlePosition()
+    {
+        return extinguisherHoldPoint
+            ? extinguisherHoldPoint.position
+            : transform.position + Vector3.up;
+    }
+
+    static Vector3 GetFireBaseAimPoint(FireExtinguishable fire)
+    {
+        if (!fire) return Vector3.zero;
+        // FireExtinguishable / FireSpreadController のTransformが火災発生面に置かれている。
+        // 拡大するParticleやHazard Colliderの中心ではなく、常に根元を照準する。
+        return fire.transform.position + Vector3.up * 0.15f;
+    }
+
+    void ReleaseExtinguisherReservation()
+    {
+        if (targetExtinguisher) reservedExtinguishers.Remove(targetExtinguisher);
+        if (heldExtinguisher) reservedExtinguishers.Remove(heldExtinguisher);
+        targetExtinguisher = null;
+    }
+
     // ====== 共通処理 ======
 
     void SetDestinationToNearestSafeGoal()
@@ -1054,6 +1520,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
     public void SetBehaviorMode(EmployeeBehavior mode)
     {
+        ReleaseExtinguisherReservation();
         behaviorMode     = mode;
         followers.Clear();
         groupAcquired    = false;
@@ -1070,6 +1537,8 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             case EmployeeBehavior.VoiceOnly:      InitializeVoiceOnlyMode();      break;
             case EmployeeBehavior.StationAtExit:  InitializeStationAtExitMode();  break;
             case EmployeeBehavior.Placard:        InitializePlacardMode();        break;
+            case EmployeeBehavior.FireFighterMode: InitializeFireFighterMode();   break;
+            case EmployeeBehavior.EmergencyCallMode: InitializeEmergencyCallMode(); break;
         }
     }
 

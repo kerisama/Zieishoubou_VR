@@ -22,6 +22,7 @@ public class PlayerCustomerCommand : MonoBehaviour
     LineRenderer commandIndicator;
     float commandIndicatorEndTime;
     bool isLeading;
+    public bool HasReceivedFireAlert { get; private set; }
 
     void Awake()
     {
@@ -49,6 +50,13 @@ public class PlayerCustomerCommand : MonoBehaviour
         }
 
         UpdateCommandIndicator();
+    }
+
+    public void OnEmployeeFireAlert(EmployeeAgentMove caller)
+    {
+        HasReceivedFireAlert = true;
+        string callerName = caller != null ? caller.name : "従業員";
+        Debug.Log($"プレイヤーが{callerName}から火災発生の連絡を受けました", this);
     }
 
     void SendCustomerCommand()

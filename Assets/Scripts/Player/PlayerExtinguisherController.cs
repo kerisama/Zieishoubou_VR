@@ -15,6 +15,8 @@ public class PlayerExtinguisherController : MonoBehaviour
     public float dropDistance = 1f;
     public float fireRange = 6f;
     public float sprayEffectRange = 9f;
+    public float dischargeDuration = 30f;
+    public float extinguishHitRadius = 1.25f;
     public LayerMask pickupLayers = Physics.DefaultRaycastLayers;
     public LayerMask targetLayers = Physics.DefaultRaycastLayers;
     public KeyCode dropKey = KeyCode.Z;
@@ -33,6 +35,7 @@ public class PlayerExtinguisherController : MonoBehaviour
     GameObject steamEffect;
     ParticleSystem[] steamParticles;
     float sprayEndTime;
+    float dischargeRemaining;
 
     void Awake()
     {
@@ -109,6 +112,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         }
 
         SetHeldCollidersEnabled(false);
+        dischargeRemaining = dischargeDuration;
     }
 
     GameObject FindAimedExtinguisher()
@@ -185,32 +189,61 @@ public class PlayerExtinguisherController : MonoBehaviour
         {
             return;
         }
+        if (dischargeRemaining <= 0f)
+        {
+            return;
+        }
+        dischargeRemaining = Mathf.Max(0f, dischargeRemaining - Time.deltaTime);
 
         Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
         Vector3 effectEndPoint = aimRay.origin + aimRay.direction * sprayEffectRange;
 
-        if (Physics.Raycast(aimRay, out RaycastHit hit, fireRange, targetLayers, QueryTriggerInteraction.Collide))
+        if (Physics.SphereCast(aimRay, extinguishHitRadius, out RaycastHit hit,
+            fireRange, targetLayers, QueryTriggerInteraction.Collide))
         {
             effectEndPoint = hit.point;
-            SendExtinguisherHit(hit.collider);
+            if (!SendExtinguisherHit(hit.collider))
+            {
+                FireExtinguishable nearbyFire = FindNearestFire(hit.point, extinguishHitRadius * 2f);
+                if (nearbyFire != null) nearbyFire.ReceiveExtinguisherSpray();
+            }
         }
 
         ShowSprayLine(effectEndPoint);
         ShowSteamEffect(aimRay.direction);
     }
 
-    void SendExtinguisherHit(Collider targetCollider)
+    bool SendExtinguisherHit(Collider targetCollider)
     {
         FireExtinguishable fire = targetCollider.GetComponentInParent<FireExtinguishable>();
 
         if (fire != null)
         {
             fire.ReceiveExtinguisherSpray();
-            return;
+            return true;
         }
 
         targetCollider.SendMessageUpwards("Extinguish", SendMessageOptions.DontRequireReceiver);
         targetCollider.SendMessageUpwards("TakeExtinguisherHit", SendMessageOptions.DontRequireReceiver);
+        return false;
+    }
+
+    FireExtinguishable FindNearestFire(Vector3 point, float radius)
+    {
+        FireExtinguishable nearest = null;
+        float bestSqr = radius * radius;
+        foreach (FireExtinguishable fire in FindObjectsOfType<FireExtinguishable>())
+        {
+            if (fire == null || fire.IsExtinguished ||
+                (fire.IsUnextinguishable && !fire.absolutelyExtinguishable)) continue;
+            float sqr = (fire.transform.position - point).sqrMagnitude;
+            if (sqr <= bestSqr)
+            {
+                bestSqr = sqr;
+                nearest = fire;
+            }
+        }
+        return nearest;
     }
 
     void DropExtinguisher()

@@ -8,6 +8,7 @@ TagManager:
   - Customer
   - Employee
   - Fire
+  - Extinguisher
   layers:
   - Default
   - TransparentFX

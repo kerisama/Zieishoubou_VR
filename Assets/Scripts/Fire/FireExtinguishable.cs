@@ -7,6 +7,12 @@ public class FireExtinguishable : MonoBehaviour
     public bool disableWholeObject = false;
     public bool disableColliders = true;
     public float minimumScaleRate = 0.1f;
+    [Tooltip("炎ルートの最大スケールがこの大きさ以下になると消火完了")]
+    public float extinguishedSizeThreshold = 0.1f;
+    [Tooltip("デバッグ用。消火不能化を無視し、消火器1本（30秒）以内で必ず消火する")]
+    public bool absolutelyExtinguishable = false;
+    [Tooltip("絶対消火可能時に必要な最大連続噴射時間")]
+    public float guaranteedExtinguishTime = 25f;
 
     Vector3 initialScale;
     float sprayedTime;
@@ -33,15 +39,15 @@ public class FireExtinguishable : MonoBehaviour
 
     public void ReceiveExtinguisherSpray()
     {
-        if (extinguished || unextinguishable)
+        if (extinguished || (unextinguishable && !absolutelyExtinguishable))
         {
             return;
         }
 
         sprayedTime += Time.deltaTime;
-        float currentScaleRate = UpdateScale();
+        float currentSize = UpdateScale();
 
-        if (currentScaleRate <= minimumScaleRate)
+        if (currentSize <= Mathf.Max(extinguishedSizeThreshold, 0.001f))
         {
             ExtinguishNow();
         }
@@ -49,6 +55,10 @@ public class FireExtinguishable : MonoBehaviour
 
     public void SetUnextinguishable()
     {
+        if (absolutelyExtinguishable)
+        {
+            return;
+        }
         if (unextinguishable || extinguished)
         {
             return;
@@ -60,17 +70,35 @@ public class FireExtinguishable : MonoBehaviour
 
     float UpdateScale()
     {
-        float duration = Mathf.Max(requiredSprayTime, 0.001f);
+        float duration = absolutelyExtinguishable
+            ? Mathf.Min(requiredSprayTime, Mathf.Max(guaranteedExtinguishTime, 0.001f))
+            : requiredSprayTime;
+        duration = Mathf.Max(duration, 0.001f);
         float progress = Mathf.Clamp01(sprayedTime / duration);
-        float scaleRate = Mathf.Lerp(1f, minimumScaleRate, progress);
+        float initialMaxSize = Mathf.Max(
+            Mathf.Abs(initialScale.x),
+            Mathf.Abs(initialScale.y),
+            Mathf.Abs(initialScale.z),
+            0.001f);
+        float thresholdRate = Mathf.Max(extinguishedSizeThreshold, 0.001f) / initialMaxSize;
+        float finalScaleRate = Mathf.Min(minimumScaleRate, thresholdRate);
+        float scaleRate = Mathf.Lerp(1f, finalScaleRate, progress);
         transform.localScale = initialScale * scaleRate;
-        return scaleRate;
+        return initialMaxSize * scaleRate;
     }
 
     void ExtinguishNow()
     {
         extinguished = true;
-        transform.localScale = initialScale * minimumScaleRate;
+        float initialMaxSize = Mathf.Max(
+            Mathf.Abs(initialScale.x),
+            Mathf.Abs(initialScale.y),
+            Mathf.Abs(initialScale.z),
+            0.001f);
+        float finalScaleRate = Mathf.Min(
+            minimumScaleRate,
+            Mathf.Max(extinguishedSizeThreshold, 0.001f) / initialMaxSize);
+        transform.localScale = initialScale * finalScaleRate;
         Debug.Log("炎が消えました", this);
 
         ParticleSystem[] particles = GetComponentsInChildren<ParticleSystem>();
