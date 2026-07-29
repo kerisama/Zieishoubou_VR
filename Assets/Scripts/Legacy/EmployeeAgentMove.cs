@@ -147,6 +147,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     Vector3 emergencyCallPosition;
     bool hasEmergencyCallPosition;
     float emergencyCallStartedAt = -1f;
+    int emergencyCallConversationStep;
     bool emergencyCallCompleted;
     float fireAlertBroadcastAt = -1f;
     bool fireAlertSent;
@@ -955,11 +956,14 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     {
         emergencyCallCompleted = false;
         emergencyCallStartedAt = -1f;
+        emergencyCallConversationStep = 0;
         fireAlertBroadcastAt = -1f;
         fireAlertSent = false;
         hasEmergencyCallPosition = TryFindEmergencyCallPosition(out emergencyCallPosition);
         if (hasEmergencyCallPosition)
-            SetDestinationNear(emergencyCallPosition, Mathf.Max(goalSampleMaxDistance, 3f));
+            hasEmergencyCallPosition = SetEmergencyCallDestination();
+        if (!hasEmergencyCallPosition)
+            Debug.LogWarning($"【従業員】{name}: 通報を行う安全な場所が見つかりません。", this);
     }
 
     void UpdateEmergencyCallMode()
@@ -974,23 +978,55 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         {
             hasEmergencyCallPosition = TryFindEmergencyCallPosition(out emergencyCallPosition);
             if (!hasEmergencyCallPosition) return;
+            hasEmergencyCallPosition = SetEmergencyCallDestination();
+            return;
         }
 
         float tolerance = Mathf.Max(arriveTolerance, 0.5f);
-        if ((transform.position - emergencyCallPosition).sqrMagnitude > tolerance * tolerance)
+        bool hasArrived = !agent.pathPending &&
+                          agent.isOnNavMesh &&
+                          agent.remainingDistance <= tolerance;
+        if (!hasArrived)
         {
-            RepathToPosition(emergencyCallPosition, Mathf.Max(goalSampleMaxDistance, 3f));
+            if (RepathTimerElapsed() && !SetEmergencyCallDestination())
+                hasEmergencyCallPosition = false;
             return;
         }
 
         agent.ResetPath();
         agent.isStopped = true;
         if (emergencyCallStartedAt < 0f) emergencyCallStartedAt = Time.time;
-        if (Time.time - emergencyCallStartedAt >= emergencyCallDuration)
+
+        float elapsed = Time.time - emergencyCallStartedAt;
+        float conversationInterval = Mathf.Max(0f, emergencyCallDuration) / 3f;
+        while (emergencyCallConversationStep < 3 &&
+               elapsed >= conversationInterval * emergencyCallConversationStep)
+        {
+            LogEmergencyCallConversation(emergencyCallConversationStep);
+            emergencyCallConversationStep++;
+        }
+
+        if (elapsed >= Mathf.Max(0f, emergencyCallDuration))
         {
             emergencyCallCompleted = true;
             fireAlertBroadcastAt = Time.time + fireAlertDelayAfterCall;
-            Debug.Log($"({name})が通報しました", this);
+            Debug.Log("【従業員】通報が完了しました", this);
+        }
+    }
+
+    void LogEmergencyCallConversation(int step)
+    {
+        switch (step)
+        {
+            case 0:
+                Debug.Log("消防「火事ですか。救急ですか。」従業員「火事です。」", this);
+                break;
+            case 1:
+                Debug.Log("消防「場所を教えてください」従業員「□□区△△町〇〇丁目○番〇〇号　〇〇ビルです」", this);
+                break;
+            case 2:
+                Debug.Log("消防「何が燃えていますか」従業員「（燃えているもの）が燃えています」", this);
+                break;
         }
     }
 
@@ -1045,8 +1081,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     bool TryFindEmergencyCallPosition(out Vector3 safePosition)
     {
         safePosition = transform.position;
-        FireExtinguishable fire = FindNearestActiveFire();
-        if (!fire)
+        if (!TryFindNearestEmergencyFirePosition(out Vector3 firePosition))
         {
             if (!NavMesh.SamplePosition(transform.position, out NavMeshHit current,
                 agentSnapMaxDistance, areaMask)) return false;
@@ -1054,26 +1089,83 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             return true;
         }
 
-        Vector3 firePosition = fire.transform.position;
         Vector3 away = transform.position - firePosition;
         away.y = 0f;
         if (away.sqrMagnitude < 0.01f) away = -transform.forward;
 
-        for (int i = 0; i < 8; i++)
+        bool foundReachablePosition = false;
+        float bestDistanceFromFireSqr = -1f;
+        float desiredSafeDistance = Mathf.Max(callSafeDistance, 1f);
+        for (int radiusStep = 0; radiusStep < 3; radiusStep++)
         {
-            Vector3 direction = Quaternion.Euler(0f, i * 45f, 0f) * away.normalized;
-            Vector3 candidate = firePosition + direction * callSafeDistance;
-            if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit, 4f, areaMask)) continue;
-            if (FireSpreadManager.Instance != null &&
-                FireSpreadManager.Instance.IsPositionNearFire(hit.position, callSafeDistance * 0.8f))
-                continue;
-            if (!NavMesh.CalculatePath(transform.position, hit.position, areaMask, workPath) ||
-                workPath.status != NavMeshPathStatus.PathComplete)
-                continue;
-            safePosition = hit.position;
-            return true;
+            float radius = desiredSafeDistance * (1f - radiusStep * 0.25f);
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 direction = Quaternion.Euler(0f, i * 45f, 0f) * away.normalized;
+                Vector3 candidate = firePosition + direction * radius;
+                if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit, 4f, areaMask)) continue;
+                if (!NavMesh.CalculatePath(transform.position, hit.position, areaMask, workPath) ||
+                    workPath.status != NavMeshPathStatus.PathComplete)
+                    continue;
+
+                float distanceFromFireSqr = (hit.position - firePosition).sqrMagnitude;
+                if (distanceFromFireSqr > bestDistanceFromFireSqr)
+                {
+                    bestDistanceFromFireSqr = distanceFromFireSqr;
+                    safePosition = hit.position;
+                    foundReachablePosition = true;
+                }
+
+                if (distanceFromFireSqr >= desiredSafeDistance * desiredSafeDistance * 0.64f)
+                    return true;
+            }
         }
-        return false;
+        return foundReachablePosition;
+    }
+
+    bool TryFindNearestEmergencyFirePosition(out Vector3 firePosition)
+    {
+        firePosition = Vector3.zero;
+        float nearestSqr = Mathf.Infinity;
+
+        if (FireSpreadManager.Instance != null)
+        {
+            foreach (Vector3 flamePosition in FireSpreadManager.Instance.GetAllFlamePositions())
+            {
+                float sqr = (transform.position - flamePosition).sqrMagnitude;
+                if (sqr >= nearestSqr) continue;
+                nearestSqr = sqr;
+                firePosition = flamePosition;
+            }
+        }
+
+        // Fireタグが設定されていない既存の火災オブジェクトにも対応する。
+        foreach (FireExtinguishable fire in FindObjectsOfType<FireExtinguishable>())
+        {
+            if (!fire || fire.IsExtinguished || !fire.gameObject.activeInHierarchy) continue;
+            float sqr = (transform.position - fire.transform.position).sqrMagnitude;
+            if (sqr >= nearestSqr) continue;
+            nearestSqr = sqr;
+            firePosition = fire.transform.position;
+        }
+
+        return nearestSqr < Mathf.Infinity;
+    }
+
+    bool SetEmergencyCallDestination()
+    {
+        float sampleDistance = Mathf.Max(goalSampleMaxDistance, 3f);
+        if (!agent || !agent.isOnNavMesh ||
+            !NavMesh.SamplePosition(emergencyCallPosition, out NavMeshHit hit,
+                sampleDistance, areaMask))
+            return false;
+
+        // 到着判定と実際のNavMesh目的地を必ず同じ座標にする。
+        emergencyCallPosition = hit.position;
+        agent.ResetPath();
+        agent.isStopped = false;
+        hasActiveDestination = agent.SetDestination(emergencyCallPosition);
+        return hasActiveDestination;
     }
 
     bool RepathTimerElapsed()
