@@ -9685,6 +9685,11 @@ MonoBehaviour:
   radiusGrowthPerStep: 0.35
   initialHeight: 1
   heightGrowthPerStep: 0.35
+  stopVerticalAtCeiling: 1
+  ceilingMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  ceilingClearance: 0.05
   blockedMargin: 2
   unextinguishableArea: 12
   unextinguishableHeight: 3
@@ -9702,5 +9707,16 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   smokePrefab: {fileID: 1273915125232972, guid: 2acf0c57654d1e54b8744262037591e2, type: 3}
   smokeRiseSpeed: 0.6
-  maxSmokeHeight: 3
+  maxSmokeHeight: 20
   groundFogPrefab: {fileID: 1269120730060968, guid: d4cbe7c6daa2aab47af2ed9c76707211, type: 3}
+  horizontalSpreadSpeed: 0.8
+  maxHorizontalRadius: 12
+  horizontalDirections: 12
+  obstructionMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  ceilingSkin: 0.1
+  openingProbeHeight: 0.6
+  openingSampleSpacing: 1.5
+  maxVerticalColumns: 24
+  maxCeilingLayers: 12

@@ -11,6 +11,11 @@ public class FireSpreadController : MonoBehaviour
     public float initialHeight = 1f;
     public float heightGrowthPerStep = 0.35f;
 
+    [Header("天井による縦方向の延焼制限")]
+    public bool stopVerticalAtCeiling = false;
+    public LayerMask ceilingMask = ~0;
+    [Min(0.01f)] public float ceilingClearance = 0.05f;
+
     [Header("通行禁止")]
     public float blockedMargin = 2f;
 
@@ -32,6 +37,7 @@ public class FireSpreadController : MonoBehaviour
     float[] initialParticleSizes;
     float[] initialEmissionRates;
     float nextSpreadTime;
+    readonly RaycastHit[] ceilingHits = new RaycastHit[32];
 
     void Awake()
     {
@@ -68,7 +74,8 @@ public class FireSpreadController : MonoBehaviour
     void Spread()
     {
         CurrentRadius += Mathf.Max(radiusGrowthPerStep, 0f);
-        CurrentHeight += Mathf.Max(heightGrowthPerStep, 0f);
+        float proposedHeight = CurrentHeight + Mathf.Max(heightGrowthPerStep, 0f);
+        CurrentHeight = GetCeilingLimitedHeight(proposedHeight);
         UpdateHazardVolume();
         UpdateParticleScale();
 
@@ -77,6 +84,34 @@ public class FireSpreadController : MonoBehaviour
         {
             extinguishable.SetUnextinguishable();
         }
+    }
+
+    float GetCeilingLimitedHeight(float proposedHeight)
+    {
+        if (!stopVerticalAtCeiling)
+            return proposedHeight;
+
+        float skin = Mathf.Max(ceilingClearance, 0.01f);
+        Vector3 origin = transform.position + Vector3.up * skin;
+        float rayDistance = Mathf.Max(0f, proposedHeight - skin);
+        int hitCount = Physics.RaycastNonAlloc(
+            origin, Vector3.up, ceilingHits, rayDistance, ceilingMask,
+            QueryTriggerInteraction.Ignore);
+        float limitedHeight = proposedHeight;
+
+        for (int i = 0; i < hitCount; i++)
+        {
+            RaycastHit hit = ceilingHits[i];
+            if (hit.collider == null ||
+                hit.collider == hazardCollider ||
+                hit.collider.transform.IsChildOf(transform))
+                continue;
+
+            float availableHeight = Mathf.Max(0.1f, hit.distance);
+            limitedHeight = Mathf.Min(limitedHeight, availableHeight);
+        }
+
+        return limitedHeight;
     }
 
     void DisableLegacyHazardComponents()
@@ -147,7 +182,8 @@ public class FireSpreadController : MonoBehaviour
     {
         float radiusScale = CurrentRadius / Mathf.Max(initialRadius, 0.1f);
         float heightScale = CurrentHeight / Mathf.Max(initialHeight, 0.1f);
-        float visualScale = Mathf.Max(radiusScale, heightScale);
+        // 横方向の拡大で炎が天井を突き抜けて見えないよう、高さだけに連動させる。
+        float visualScale = heightScale;
 
         for (int i = 0; i < particles.Length; i++)
         {
