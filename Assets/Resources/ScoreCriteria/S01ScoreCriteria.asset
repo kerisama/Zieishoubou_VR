@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9d6f13f517802674d99f29046fd5b67d, type: 3}
+  m_Name: S01ScoreCriteria
+  m_EditorClassIdentifier: 
+  accuracyWeight: 0.35
+  coordinationWeight: 0.25
+  safetyWeight: 0.25
+  timeWeight: 0.15
+  safetyGateThreshold: 60
+  safetyGateOverallCap: 59
+  safetyMaximum: 8
+  time100Seconds: 180
+  time88Seconds: 240
+  time75Seconds: 300
+  time60Seconds: 420
+  inspectionReportTarget: 15
+  inspectionReportMaximum: 60
+  broadcastTarget: 30
+  broadcastMaximum: 90
+  abortReportTarget: 10
+  abortReportMaximum: 45
+  waitMaximum: 180

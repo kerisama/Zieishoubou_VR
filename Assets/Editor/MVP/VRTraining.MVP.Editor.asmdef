@@ -1,0 +1,18 @@
+{
+  "name": "VRTraining.MVP.Editor",
+  "rootNamespace": "VRTraining.MVP.Editor",
+  "references": [
+    "VRTraining.MVP.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

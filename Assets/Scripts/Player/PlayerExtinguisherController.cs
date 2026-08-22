@@ -234,8 +234,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         float bestSqr = radius * radius;
         foreach (FireExtinguishable fire in FindObjectsOfType<FireExtinguishable>())
         {
-            if (fire == null || fire.IsExtinguished ||
-                (fire.IsUnextinguishable && !fire.absolutelyExtinguishable)) continue;
+            if (fire == null || fire.IsExtinguished || fire.IsUnextinguishable) continue;
             float sqr = (fire.transform.position - point).sqrMagnitude;
             if (sqr <= bestSqr)
             {

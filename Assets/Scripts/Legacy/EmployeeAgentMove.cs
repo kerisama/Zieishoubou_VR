@@ -791,7 +791,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         if (targetFire == null || targetFire.IsExtinguished ||
-            (targetFire.IsUnextinguishable && !targetFire.absolutelyExtinguishable))
+            targetFire.IsUnextinguishable)
         {
             targetFire = FindNearestActiveFire();
             if (targetFire == null)
@@ -1199,7 +1199,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         foreach (FireExtinguishable fire in FindObjectsOfType<FireExtinguishable>())
         {
             if (!fire || fire.IsExtinguished ||
-                (fire.IsUnextinguishable && !fire.absolutelyExtinguishable) ||
+                fire.IsUnextinguishable ||
                 !fire.gameObject.activeInHierarchy) continue;
             float sqr = (transform.position - fire.transform.position).sqrMagnitude;
             if (sqr < nearestSqr) { nearestSqr = sqr; nearest = fire; }

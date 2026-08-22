@@ -9691,8 +9691,7 @@ MonoBehaviour:
     m_Bits: 4294967295
   ceilingClearance: 0.05
   blockedMargin: 2
-  unextinguishableArea: 12
-  unextinguishableHeight: 3
+  unextinguishableArea: 1
 --- !u!114 &5564770210939847866
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -9712,6 +9711,9 @@ MonoBehaviour:
   horizontalSpreadSpeed: 0.8
   maxHorizontalRadius: 12
   horizontalDirections: 12
+  descentStageInterval: 5
+  descentDistancePerStage: 0.75
+  descentTransitionDuration: 3
   obstructionMask:
     serializedVersion: 2
     m_Bits: 4294967295

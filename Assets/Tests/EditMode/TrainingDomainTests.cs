@@ -1,0 +1,177 @@
+using System.IO;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace VRTraining.MVP.Tests
+{
+    public sealed class TrainingDomainTests
+    {
+        [Test]
+        public void ReporterToFirefighterGate_FollowsDependencyChain()
+        {
+            var state = NewState(TrainingRole.Reporter);
+
+            Assert.That(state.CanExecute(RoleActionId.CheckPanel), Is.True);
+            Assert.That(state.CanExecute(RoleActionId.CheckZoneMap), Is.False);
+
+            Complete(state, RoleActionId.CheckPanel);
+            Assert.That(state.CanExecute(RoleActionId.CheckZoneMap), Is.True);
+            Complete(state, RoleActionId.CheckZoneMap);
+            Complete(state, RoleActionId.RequestInspection);
+
+            Assert.That(state.CanExecute(RoleActionId.InspectFire), Is.True);
+            Assert.That(state.CanExecute(RoleActionId.Call119), Is.False);
+            Complete(state, RoleActionId.InspectFire);
+            Complete(state, RoleActionId.ShoutFire);
+            Complete(state, RoleActionId.ReportFire);
+            Assert.That(state.CanExecute(RoleActionId.Call119), Is.True);
+        }
+
+        [Test]
+        public void Handover_RequiresAllThreeRoleReports()
+        {
+            var state = NewState(TrainingRole.Reporter);
+            CompleteThroughFireReport(state);
+            Complete(state, RoleActionId.Call119);
+            Assert.That(state.CanExecute(RoleActionId.HandoverToFireDept), Is.False);
+
+            Complete(state, RoleActionId.SecureEscapeRoute);
+            Complete(state, RoleActionId.UseExtinguisher);
+            Complete(state, RoleActionId.AbortAndReport);
+            Complete(state, RoleActionId.SelectRoute, "West");
+            Complete(state, RoleActionId.BlockElevator);
+            Complete(state, RoleActionId.GuideCustomers);
+            Complete(state, RoleActionId.SearchRemaining);
+            Complete(state, RoleActionId.GuideStraggler);
+            Assert.That(state.CanExecute(RoleActionId.ReportEvacComplete), Is.False);
+            state.UpdateCustomerCounts(state.CustomerTotal, 0, 0);
+            Complete(state, RoleActionId.ReportEvacComplete);
+
+            Assert.That(state.CanExecute(RoleActionId.HandoverToFireDept), Is.True);
+        }
+
+        [Test]
+        public void SafetyGate_CapsOverallScoreAt59()
+        {
+            var state = NewState(TrainingRole.EvacuationGuide);
+            CompleteThroughFireReport(state);
+            Complete(state, RoleActionId.SelectRoute, "East", "Player");
+            Complete(state, RoleActionId.BlockElevator, null, "Player");
+            Complete(state, RoleActionId.GuideCustomers, null, "Player");
+            Complete(state, RoleActionId.SearchRemaining, null, "Player");
+            Complete(state, RoleActionId.GuideStraggler, null, "Player");
+            state.UpdateCustomerCounts(state.CustomerTotal, 0, 0);
+            Complete(state, RoleActionId.ReportEvacComplete, null, "Player");
+            state.AddPenalty(ScoreCategory.Safety, "major", 4, 10f, "major safety issue");
+            state.ElapsedTime = 100f;
+
+            ScoreResult result = EvaluationEngine.Evaluate(state);
+
+            Assert.That(result.Safety, Is.LessThan(60f));
+            Assert.That(result.Overall, Is.LessThanOrEqualTo(59f));
+        }
+
+        [Test]
+        public void ActionPointTotals_MatchDesignDocument()
+        {
+            int accuracy = ActionCatalog.AccuracyMaximum(TrainingRole.Reporter) +
+                           ActionCatalog.AccuracyMaximum(TrainingRole.Firefighter) +
+                           ActionCatalog.AccuracyMaximum(TrainingRole.EvacuationGuide);
+            int coordination = ActionCatalog.CoordinationMaximum(TrainingRole.Reporter) +
+                               ActionCatalog.CoordinationMaximum(TrainingRole.Firefighter) +
+                               ActionCatalog.CoordinationMaximum(TrainingRole.EvacuationGuide);
+
+            Assert.That(ActionCatalog.All.Count, Is.EqualTo(18));
+            Assert.That(accuracy, Is.EqualTo(16));
+            Assert.That(coordination, Is.EqualTo(10));
+        }
+
+        [Test]
+        public void ScenarioJson_ParsesValidatedS01Configuration()
+        {
+            string path = Path.Combine(
+                Application.streamingAssetsPath,
+                "Scenarios",
+                ScenarioLoader.S01FileName);
+
+            ScenarioData scenario = ScenarioLoader.FromJson(File.ReadAllText(path));
+
+            Assert.That(scenario.scenarioId, Is.EqualTo("S-01"));
+            Assert.That(scenario.randomSeed, Is.EqualTo(20260816));
+            Assert.That(scenario.timeLimitSeconds, Is.EqualTo(600f));
+            Assert.That(scenario.customers.total, Is.EqualTo(12));
+            Assert.That(scenario.customers.knowledge.all, Is.EqualTo(3));
+            Assert.That(scenario.customers.knowledge.partial, Is.EqualTo(5));
+            Assert.That(scenario.customers.knowledge.none, Is.EqualTo(4));
+            Assert.That(scenario.customers.stragglers, Has.Length.EqualTo(1));
+            Assert.That(scenario.fire.forceExtinguishFailure, Is.True);
+        }
+
+        [Test]
+        public void ScenarioJson_RejectsCustomerCountsThatDoNotMatchTotal()
+        {
+            const string invalidJson =
+                "{\"scenarioId\":\"S-01\",\"randomSeed\":1,\"timeLimitSeconds\":600," +
+                "\"fire\":{\"origin\":[0,0,0],\"initialArea\":0.6}," +
+                "\"customers\":{\"total\":12," +
+                "\"knowledge\":{\"all\":1,\"partial\":1,\"none\":1}," +
+                "\"normalcyBias\":{\"high\":3,\"mid\":6,\"low\":3}," +
+                "\"stragglers\":[{\"spawn\":\"restroom_2f\"}]}}";
+
+            Assert.Throws<InvalidDataException>(() => ScenarioLoader.FromJson(invalidJson));
+        }
+
+        [Test]
+        public void IdenticalNonTimeInputs_ProduceIdenticalResearchScores()
+        {
+            TrainingSessionState first = NewState(TrainingRole.Reporter);
+            TrainingSessionState second = NewState(TrainingRole.Reporter);
+            CompleteThroughFireReport(first);
+            CompleteThroughFireReport(second);
+            Complete(first, RoleActionId.Call119, null, "Player");
+            Complete(second, RoleActionId.Call119, null, "Player");
+            Complete(first, RoleActionId.Broadcast, null, "Player");
+            Complete(second, RoleActionId.Broadcast, null, "Player");
+            first.ElapsedTime = 190f;
+            second.ElapsedTime = 390f;
+
+            ScoreResult firstScore = EvaluationEngine.Evaluate(first);
+            ScoreResult secondScore = EvaluationEngine.Evaluate(second);
+
+            Assert.That(firstScore.Accuracy, Is.EqualTo(secondScore.Accuracy));
+            Assert.That(firstScore.Coordination, Is.EqualTo(secondScore.Coordination));
+            Assert.That(firstScore.Safety, Is.EqualTo(secondScore.Safety));
+            Assert.That(firstScore.ResponseTime, Is.Not.EqualTo(secondScore.ResponseTime));
+        }
+
+        static TrainingSessionState NewState(TrainingRole playerRole)
+        {
+            return new TrainingSessionState
+            {
+                SessionId = "test",
+                PlayerRole = playerRole,
+                AlarmActive = true
+            };
+        }
+
+        static void CompleteThroughFireReport(TrainingSessionState state)
+        {
+            Complete(state, RoleActionId.CheckPanel);
+            Complete(state, RoleActionId.CheckZoneMap);
+            Complete(state, RoleActionId.RequestInspection);
+            Complete(state, RoleActionId.InspectFire);
+            Complete(state, RoleActionId.ShoutFire);
+            Complete(state, RoleActionId.ReportFire);
+        }
+
+        static void Complete(
+            TrainingSessionState state,
+            RoleActionId id,
+            string route = null,
+            string actorType = "NPC")
+        {
+            Assert.That(state.CanExecute(id), Is.True, id + " should be executable");
+            state.CompleteAction(id, state.CompletedActions.Count + 1, actorType, actorType + "_1", route);
+        }
+    }
+}
