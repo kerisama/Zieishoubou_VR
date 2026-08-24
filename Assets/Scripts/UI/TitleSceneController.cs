@@ -21,6 +21,13 @@ public sealed class TitleSceneController : MonoBehaviour
         Escort
     }
 
+    public enum GameMode
+    {
+        None,
+        Recon,
+        Practice
+    }
+
     const string TitleSceneName = "Title";
     const string DefaultGameSceneName = "Game";
 
@@ -49,6 +56,7 @@ public sealed class TitleSceneController : MonoBehaviour
     [SerializeField] string gameSceneName = DefaultGameSceneName;
 
     public static TrainingRole SelectedRole { get; private set; }
+    public static GameMode SelectedGameMode { get; private set; }
 
     public GameObject TitlePanel => titlePanel;
     public GameObject RoleSelect => roleSelect;
@@ -78,6 +86,8 @@ public sealed class TitleSceneController : MonoBehaviour
     static void ResetSceneHook()
     {
         SceneManager.sceneLoaded -= EnsureControllerForScene;
+        SelectedRole = TrainingRole.None;
+        SelectedGameMode = GameMode.None;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -232,6 +242,9 @@ public sealed class TitleSceneController : MonoBehaviour
     public void ShowTitle()
     {
         SelectedRole = TrainingRole.None;
+        SelectedGameMode = GameMode.None;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
         SetOnlyActive(titlePanel);
         SelectButton(titleStartButton);
     }
@@ -286,6 +299,7 @@ public sealed class TitleSceneController : MonoBehaviour
     public void OpenRecon()
     {
         SelectedRole = TrainingRole.None;
+        SelectedGameMode = GameMode.Recon;
         LoadGameScene();
     }
 
@@ -298,6 +312,7 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
+        SelectedGameMode = GameMode.Practice;
         LoadGameScene();
     }
 

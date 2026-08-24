@@ -31,6 +31,9 @@ public sealed class KeypadController : MonoBehaviour
     bool awaitingEmergencyType;
     Coroutine callSequence;
 
+    static bool IsReconMode =>
+        TitleSceneController.SelectedGameMode == TitleSceneController.GameMode.Recon;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void CreateController()
     {
@@ -87,6 +90,12 @@ public sealed class KeypadController : MonoBehaviour
 
     void Update()
     {
+        if (IsReconMode)
+        {
+            HideReportingUiForRecon();
+            return;
+        }
+
         if (!IsCallActive && WasRKeyPressed() && keypadPanel != null && !keypadPanel.activeSelf)
         {
             Open();
@@ -151,6 +160,12 @@ public sealed class KeypadController : MonoBehaviour
 
     public void Open()
     {
+        if (IsReconMode)
+        {
+            HideReportingUiForRecon();
+            return;
+        }
+
         if (IsCallActive)
         {
             return;
@@ -167,6 +182,24 @@ public sealed class KeypadController : MonoBehaviour
 
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+    }
+
+    void HideReportingUiForRecon()
+    {
+        if (keypadPanel != null && keypadPanel.activeSelf)
+        {
+            keypadPanel.SetActive(false);
+        }
+
+        if (dialogueRoot != null && dialogueRoot.activeSelf)
+        {
+            dialogueRoot.SetActive(false);
+        }
+
+        if (emergencyTypeButtons != null && emergencyTypeButtons.activeSelf)
+        {
+            emergencyTypeButtons.SetActive(false);
+        }
     }
 
     public void Close()
@@ -200,6 +233,12 @@ public sealed class KeypadController : MonoBehaviour
 
     void StartEmergencyCall()
     {
+        if (IsReconMode)
+        {
+            HideReportingUiForRecon();
+            return;
+        }
+
         keypadPanel.SetActive(false);
         enteredNumber = string.Empty;
         UpdateDisplay();
