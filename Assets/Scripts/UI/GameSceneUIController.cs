@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 /// <summary>
 /// Gameシーンに配置済みのUIforRecon／UIforPracticeを制御する。
@@ -11,6 +12,7 @@ public sealed class GameSceneUIController : MonoBehaviour
 {
     const string GameSceneName = "Game";
     const string DefaultTitleSceneName = "Title";
+    const string PlaceholderScore = "hogehoge";
 
     [SerializeField] string titleSceneName = DefaultTitleSceneName;
     [SerializeField, Min(0.1f)] float exitArrivalDistance = 2.5f;
@@ -18,27 +20,35 @@ public sealed class GameSceneUIController : MonoBehaviour
 
     public GameObject UIforPractice => practicePanel;
     public GameObject UIforRecon => reconPanel;
+    public GameObject UIforResult => resultPanel;
     public TMP_Text Situation => situationText;
     public TMP_Text ToDo => toDoText;
     public TMP_Text TimeDisplay => timeDisplayText;
     public bool IsReconMode => currentMode == TitleSceneController.GameMode.Recon;
 
     readonly List<Transform> exits = new List<Transform>();
+    readonly TMP_Text[] resultScoreTexts = new TMP_Text[4];
 
     GameObject practicePanel;
     GameObject reconPanel;
+    GameObject resultPanel;
     GameObject keypadPanel;
     GameObject dialogueRoot;
     TMP_Text situationText;
     TMP_Text toDoText;
     TMP_Text timeDisplayText;
+    TMP_Text resultTitleText;
+    Button titleButton;
     Transform player;
     TitleSceneController.GameMode currentMode;
     float trainingStartedAt;
     float nextStatusRefreshAt;
     float nextExitSearchAt;
+    float timeScaleBeforeResult = 1f;
     int lastDisplayedSecond = -1;
     bool observedFire;
+    bool resultDisplayed;
+    bool pausedByResult;
     bool returningToTitle;
     bool warnedMissingExit;
     bool initialized;
@@ -110,13 +120,20 @@ public sealed class GameSceneUIController : MonoBehaviour
 
         practicePanel = FindSceneObject(gameObject.scene, "UIforPractice");
         reconPanel = FindSceneObject(gameObject.scene, "UIforRecon");
+        resultPanel = FindSceneObject(gameObject.scene, "UIforResult");
         keypadPanel = FindSceneObject(gameObject.scene, "KeypadPanel");
         dialogueRoot = FindSceneObject(gameObject.scene, "DialogueRoot");
 
-        if (practicePanel == null || reconPanel == null)
+        if (resultPanel != null)
+        {
+            // シーン上でアクティブに保存されていても、訓練終了までは表示しない。
+            resultPanel.SetActive(false);
+        }
+
+        if (practicePanel == null || reconPanel == null || resultPanel == null)
         {
             Debug.LogError(
-                "GameSceneUIController: UIforPracticeまたはUIforReconが見つかりません。",
+                "GameSceneUIController: UIforPractice、UIforRecon、UIforResultのいずれかが見つかりません。",
                 this);
             enabled = false;
             return;
@@ -125,11 +142,22 @@ public sealed class GameSceneUIController : MonoBehaviour
         situationText = FindText(practicePanel.transform, "Situation");
         toDoText = FindText(practicePanel.transform, "ToDo");
         timeDisplayText = FindText(practicePanel.transform, "TimeDisplay");
+        resultTitleText = FindText(resultPanel.transform, "Title") ??
+                          FindText(resultPanel.transform, "TItle");
+        titleButton = FindButton(resultPanel.transform, "TitleButton");
 
-        if (situationText == null || toDoText == null || timeDisplayText == null)
+        bool missingResultScore = false;
+        for (int index = 0; index < resultScoreTexts.Length; index++)
+        {
+            resultScoreTexts[index] = FindText(resultPanel.transform, "Score" + (index + 1));
+            missingResultScore |= resultScoreTexts[index] == null;
+        }
+
+        if (situationText == null || toDoText == null || timeDisplayText == null ||
+            resultTitleText == null || titleButton == null || missingResultScore)
         {
             Debug.LogError(
-                "GameSceneUIController: Situation、ToDo、TimeDisplayのTMPが見つかりません。",
+                "GameSceneUIController: 訓練UIまたはリザルトUIに必要な部品が見つかりません。",
                 this);
             enabled = false;
             return;
@@ -151,12 +179,17 @@ public sealed class GameSceneUIController : MonoBehaviour
 
         practicePanel.SetActive(currentMode == TitleSceneController.GameMode.Practice);
         reconPanel.SetActive(currentMode == TitleSceneController.GameMode.Recon);
+        resultPanel.SetActive(false);
+
+        titleButton.onClick.RemoveListener(ReturnToTitle);
+        titleButton.onClick.AddListener(ReturnToTitle);
+
+        player = FindSceneObject(gameObject.scene, "Player")?.transform;
+        CacheExits();
 
         if (currentMode == TitleSceneController.GameMode.Recon)
         {
             HideReportingUi();
-            player = FindSceneObject(gameObject.scene, "Player")?.transform;
-            CacheExits();
         }
 
         trainingStartedAt = Time.unscaledTime;
@@ -184,6 +217,18 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
+        if (resultDisplayed)
+        {
+            HideReportingUi();
+            return;
+        }
+
+        if (HasPlayerReachedExit())
+        {
+            ShowPracticeResult();
+            return;
+        }
+
         RefreshTimeDisplay();
         if (Time.unscaledTime >= nextStatusRefreshAt)
         {
@@ -198,12 +243,20 @@ public sealed class GameSceneUIController : MonoBehaviour
         // 再表示されても同じフレーム内に非表示へ戻す。
         HideReportingUi();
 
+        if (HasPlayerReachedExit())
+        {
+            ReturnToTitle();
+        }
+    }
+
+    bool HasPlayerReachedExit()
+    {
         if (player == null)
         {
             player = FindSceneObject(gameObject.scene, "Player")?.transform;
             if (player == null)
             {
-                return;
+                return false;
             }
         }
 
@@ -226,10 +279,84 @@ public sealed class GameSceneUIController : MonoBehaviour
             Vector3 distance = exit.position - player.position;
             if (distance.sqrMagnitude <= arrivalDistanceSquared)
             {
-                ReturnToTitle();
-                return;
+                return true;
             }
         }
+
+        return false;
+    }
+
+    void ShowPracticeResult()
+    {
+        if (resultDisplayed || currentMode != TitleSceneController.GameMode.Practice)
+        {
+            return;
+        }
+
+        resultDisplayed = true;
+        PauseForResult();
+        resultTitleText.text = GetRoleDisplayName(TitleSceneController.SelectedRole) +
+                               "：リザルト";
+
+        foreach (TMP_Text scoreText in resultScoreTexts)
+        {
+            scoreText.text = PlaceholderScore;
+        }
+
+        practicePanel.SetActive(false);
+        reconPanel.SetActive(false);
+        HideReportingUi();
+
+        // 既存Canvas内で最前面にし、タイトルへ戻るボタンを操作可能にする。
+        resultPanel.transform.SetAsLastSibling();
+        resultPanel.SetActive(true);
+
+        if (player != null)
+        {
+            PlayerMovement playerMovement = player.GetComponent<PlayerMovement>();
+            if (playerMovement != null)
+            {
+                playerMovement.enabled = false;
+            }
+
+            MouseLook mouseLook = player.GetComponentInChildren<MouseLook>(true);
+            if (mouseLook != null)
+            {
+                mouseLook.enabled = false;
+            }
+        }
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        titleButton.Select();
+    }
+
+    void PauseForResult()
+    {
+        if (pausedByResult)
+        {
+            return;
+        }
+
+        timeScaleBeforeResult = Time.timeScale > 0f ? Time.timeScale : 1f;
+        Time.timeScale = 0f;
+        pausedByResult = true;
+    }
+
+    void RestoreTimeScale()
+    {
+        if (!pausedByResult)
+        {
+            return;
+        }
+
+        Time.timeScale = timeScaleBeforeResult;
+        pausedByResult = false;
+    }
+
+    void OnDestroy()
+    {
+        RestoreTimeScale();
     }
 
     void HideReportingUi()
@@ -290,6 +417,7 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
+        RestoreTimeScale();
         SceneManager.LoadScene(titleSceneName);
     }
 
@@ -410,10 +538,31 @@ public sealed class GameSceneUIController : MonoBehaviour
         }
     }
 
+    static string GetRoleDisplayName(TitleSceneController.TrainingRole role)
+    {
+        switch (role)
+        {
+            case TitleSceneController.TrainingRole.Report:
+                return "通報・報告";
+            case TitleSceneController.TrainingRole.Fireman:
+                return "初期消火";
+            case TitleSceneController.TrainingRole.Escort:
+                return "避難誘導";
+            default:
+                return "役割未選択";
+        }
+    }
+
     static TMP_Text FindText(Transform root, string objectName)
     {
         Transform match = FindChild(root, objectName);
         return match != null ? match.GetComponent<TMP_Text>() : null;
+    }
+
+    static Button FindButton(Transform root, string objectName)
+    {
+        Transform match = FindChild(root, objectName);
+        return match != null ? match.GetComponent<Button>() : null;
     }
 
     static GameObject FindSceneObject(Scene scene, string objectName)
