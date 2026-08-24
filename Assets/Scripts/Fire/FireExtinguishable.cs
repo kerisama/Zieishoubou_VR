@@ -1,26 +1,34 @@
+using System;
 using UnityEngine;
 using UnityEngine.AI;
 
+[Flags]
+public enum FireUnextinguishableReason
+{
+    None = 0,
+    BurningAreaReachedLimit = 1 << 0,
+    FlameReachedCeiling = 1 << 1,
+    OtherSafetyCondition = 1 << 2
+}
+
 public class FireExtinguishable : MonoBehaviour
 {
-    public float requiredSprayTime = 0.15f;
-    public bool disableWholeObject = false;
+    [Header("消火")]
+    [Min(0.001f)] public float requiredSprayTime = 0.15f;
+    public bool disableWholeObject;
     public bool disableColliders = true;
-    public float minimumScaleRate = 0.1f;
-    [Tooltip("炎ルートの最大スケールがこの大きさ以下になると消火完了")]
-    public float extinguishedSizeThreshold = 0.1f;
-    [Tooltip("デバッグ用。消火不能化を無視し、消火器1本（30秒）以内で必ず消火する")]
-    public bool absolutelyExtinguishable = false;
-    [Tooltip("絶対消火可能時に必要な最大連続噴射時間")]
-    public float guaranteedExtinguishTime = 25f;
+    [Range(0f, 1f)] public float minimumScaleRate = 0.1f;
+    [Tooltip("炎ルートの最大ローカルスケールがこの値以下になると消火完了です。")]
+    [Min(0.001f)] public float extinguishedSizeThreshold = 0.1f;
 
     Vector3 initialScale;
     float sprayedTime;
     bool extinguished;
-    bool unextinguishable;
 
     public bool IsExtinguished => extinguished;
-    public bool IsUnextinguishable => unextinguishable;
+    public bool CanBeExtinguished => !extinguished && !IsUnextinguishable;
+    public bool IsUnextinguishable => UnextinguishableReasons != FireUnextinguishableReason.None;
+    public FireUnextinguishableReason UnextinguishableReasons { get; private set; }
 
     void Awake()
     {
@@ -39,12 +47,17 @@ public class FireExtinguishable : MonoBehaviour
 
     public void ReceiveExtinguisherSpray()
     {
-        if (extinguished || (unextinguishable && !absolutelyExtinguishable))
+        ReceiveExtinguisherSpray(Time.deltaTime);
+    }
+
+    public void ReceiveExtinguisherSpray(float sprayDeltaTime)
+    {
+        if (!CanBeExtinguished)
         {
             return;
         }
 
-        sprayedTime += Time.deltaTime;
+        sprayedTime += Mathf.Max(0f, sprayDeltaTime);
         float currentSize = UpdateScale();
 
         if (currentSize <= Mathf.Max(extinguishedSizeThreshold, 0.001f))
@@ -55,31 +68,34 @@ public class FireExtinguishable : MonoBehaviour
 
     public void SetUnextinguishable()
     {
-        if (absolutelyExtinguishable)
-        {
-            return;
-        }
-        if (unextinguishable || extinguished)
+        SetUnextinguishable(FireUnextinguishableReason.OtherSafetyCondition);
+    }
+
+    public void SetUnextinguishable(FireUnextinguishableReason reason)
+    {
+        if (extinguished)
         {
             return;
         }
 
-        unextinguishable = true;
-        Debug.Log($"{gameObject.name}は消火不能になりました", this);
+        if (reason == FireUnextinguishableReason.None)
+        {
+            reason = FireUnextinguishableReason.OtherSafetyCondition;
+        }
+
+        FireUnextinguishableReason previousReasons = UnextinguishableReasons;
+        UnextinguishableReasons |= reason;
+        if (previousReasons == FireUnextinguishableReason.None)
+        {
+            Debug.Log($"{gameObject.name} は安全条件を超えたため消火できません。", this);
+        }
     }
 
     float UpdateScale()
     {
-        float duration = absolutelyExtinguishable
-            ? Mathf.Min(requiredSprayTime, Mathf.Max(guaranteedExtinguishTime, 0.001f))
-            : requiredSprayTime;
-        duration = Mathf.Max(duration, 0.001f);
+        float duration = Mathf.Max(requiredSprayTime, 0.001f);
         float progress = Mathf.Clamp01(sprayedTime / duration);
-        float initialMaxSize = Mathf.Max(
-            Mathf.Abs(initialScale.x),
-            Mathf.Abs(initialScale.y),
-            Mathf.Abs(initialScale.z),
-            0.001f);
+        float initialMaxSize = GetMaximumAxis(initialScale);
         float thresholdRate = Mathf.Max(extinguishedSizeThreshold, 0.001f) / initialMaxSize;
         float finalScaleRate = Mathf.Min(minimumScaleRate, thresholdRate);
         float scaleRate = Mathf.Lerp(1f, finalScaleRate, progress);
@@ -90,16 +106,11 @@ public class FireExtinguishable : MonoBehaviour
     void ExtinguishNow()
     {
         extinguished = true;
-        float initialMaxSize = Mathf.Max(
-            Mathf.Abs(initialScale.x),
-            Mathf.Abs(initialScale.y),
-            Mathf.Abs(initialScale.z),
-            0.001f);
         float finalScaleRate = Mathf.Min(
             minimumScaleRate,
-            Mathf.Max(extinguishedSizeThreshold, 0.001f) / initialMaxSize);
+            Mathf.Max(extinguishedSizeThreshold, 0.001f) / GetMaximumAxis(initialScale));
         transform.localScale = initialScale * finalScaleRate;
-        Debug.Log("炎が消えました", this);
+        Debug.Log("炎が消えました。", this);
 
         ParticleSystem[] particles = GetComponentsInChildren<ParticleSystem>();
         foreach (ParticleSystem particle in particles)
@@ -132,5 +143,14 @@ public class FireExtinguishable : MonoBehaviour
         {
             gameObject.SetActive(false);
         }
+    }
+
+    static float GetMaximumAxis(Vector3 value)
+    {
+        return Mathf.Max(
+            Mathf.Abs(value.x),
+            Mathf.Abs(value.y),
+            Mathf.Abs(value.z),
+            0.001f);
     }
 }

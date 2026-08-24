@@ -1,33 +1,37 @@
 using UnityEngine;
 using UnityEngine.AI;
 
+[DefaultExecutionOrder(-200)]
 [RequireComponent(typeof(FireExtinguishable))]
 public class FireSpreadController : MonoBehaviour
 {
-    [Header("燃焼拡大")]
-    public float spreadInterval = 5f;
-    public float initialRadius = 0.5f;
-    public float radiusGrowthPerStep = 0.35f;
-    public float initialHeight = 1f;
-    public float heightGrowthPerStep = 0.35f;
+    [Header("延焼")]
+    [Min(0.1f)] public float spreadInterval = 5f;
+    [Min(0.01f)] public float initialRadius = 0.5f;
+    [Min(0f)] public float radiusGrowthPerStep = 0.35f;
+    [Min(0.01f)] public float initialHeight = 1f;
+    [Min(0f)] public float heightGrowthPerStep = 0.35f;
 
-    [Header("天井による縦方向の延焼制限")]
-    public bool stopVerticalAtCeiling = false;
+    [Header("天井の検出")]
+    public bool stopVerticalAtCeiling = true;
     public LayerMask ceilingMask = ~0;
-    [Min(0.01f)] public float ceilingClearance = 0.05f;
+    [Min(0.001f)] public float ceilingClearance = 0.05f;
 
     [Header("通行禁止")]
-    public float blockedMargin = 2f;
+    [Min(0f)] public float blockedMargin = 2f;
 
     [Header("消火不能条件")]
-    public float unextinguishableArea = 12f;
-    public float unextinguishableHeight = 3f;
+    [Tooltip("燃焼面積がこの値以上になると消火不能になります。")]
+    [Min(0.01f)] public float unextinguishableArea = 1f;
 
     public float CurrentRadius { get; private set; }
     public float CurrentHeight { get; private set; }
     public float CurrentArea => Mathf.PI * CurrentRadius * CurrentRadius;
+    public bool HasReachedCeiling { get; private set; }
+    public float DetectedCeilingHeight { get; private set; } = Mathf.Infinity;
     public bool IsUnextinguishable => extinguishable != null &&
                                       extinguishable.IsUnextinguishable;
+    public Vector3 FireCenter => transform.position + Vector3.up * CurrentHeight * 0.5f;
 
     FireExtinguishable extinguishable;
     GameObject hazardVolume;
@@ -42,12 +46,14 @@ public class FireSpreadController : MonoBehaviour
     void Awake()
     {
         extinguishable = GetComponent<FireExtinguishable>();
-        CurrentRadius = Mathf.Max(initialRadius, 0.1f);
-        CurrentHeight = Mathf.Max(initialHeight, 0.1f);
+        CurrentRadius = Mathf.Max(initialRadius, 0.01f);
+        CurrentHeight = Mathf.Max(initialHeight, 0.01f);
 
         DisableLegacyHazardComponents();
         CreateHazardVolume();
         CacheParticleSettings();
+        ApplyHeightAndCeilingContact(CurrentHeight);
+        EvaluateUnextinguishableConditions();
         UpdateHazardVolume();
         nextSpreadTime = Time.time + Mathf.Max(spreadInterval, 0.1f);
     }
@@ -60,6 +66,9 @@ public class FireSpreadController : MonoBehaviour
             return;
         }
 
+        // Moving overhead objects are also treated as a ceiling once they touch the flame.
+        ApplyHeightAndCeilingContact(CurrentHeight);
+        EvaluateUnextinguishableConditions();
         UpdateHazardVolume();
 
         if (Time.time < nextSpreadTime)
@@ -75,43 +84,96 @@ public class FireSpreadController : MonoBehaviour
     {
         CurrentRadius += Mathf.Max(radiusGrowthPerStep, 0f);
         float proposedHeight = CurrentHeight + Mathf.Max(heightGrowthPerStep, 0f);
-        CurrentHeight = GetCeilingLimitedHeight(proposedHeight);
+        ApplyHeightAndCeilingContact(proposedHeight);
+        EvaluateUnextinguishableConditions();
         UpdateHazardVolume();
         UpdateParticleScale();
-
-        if (CurrentArea >= unextinguishableArea ||
-            CurrentHeight >= unextinguishableHeight)
-        {
-            extinguishable.SetUnextinguishable();
-        }
     }
 
-    float GetCeilingLimitedHeight(float proposedHeight)
+    void ApplyHeightAndCeilingContact(float proposedHeight)
     {
-        if (!stopVerticalAtCeiling)
-            return proposedHeight;
+        proposedHeight = Mathf.Max(proposedHeight, 0.01f);
+        if (!TryFindCeiling(proposedHeight + Mathf.Max(ceilingClearance, 0f),
+                out float ceilingHeight))
+        {
+            CurrentHeight = proposedHeight;
+            return;
+        }
 
-        float skin = Mathf.Max(ceilingClearance, 0.01f);
-        Vector3 origin = transform.position + Vector3.up * skin;
-        float rayDistance = Mathf.Max(0f, proposedHeight - skin);
+        DetectedCeilingHeight = Mathf.Min(DetectedCeilingHeight, ceilingHeight);
+        float maximumFlameHeight = Mathf.Max(
+            0.01f,
+            ceilingHeight - Mathf.Max(ceilingClearance, 0f));
+
+        if (proposedHeight >= maximumFlameHeight)
+        {
+            HasReachedCeiling = true;
+            extinguishable.SetUnextinguishable(
+                FireUnextinguishableReason.FlameReachedCeiling);
+        }
+
+        CurrentHeight = stopVerticalAtCeiling
+            ? Mathf.Min(proposedHeight, maximumFlameHeight)
+            : proposedHeight;
+    }
+
+    bool TryFindCeiling(float probeHeight, out float ceilingHeight)
+    {
+        ceilingHeight = Mathf.Infinity;
+        const float originOffset = 0.01f;
+        Vector3 origin = transform.position + Vector3.up * originOffset;
+        float rayDistance = Mathf.Max(0.01f, probeHeight - originOffset);
         int hitCount = Physics.RaycastNonAlloc(
-            origin, Vector3.up, ceilingHits, rayDistance, ceilingMask,
+            origin,
+            Vector3.up,
+            ceilingHits,
+            rayDistance,
+            ceilingMask,
             QueryTriggerInteraction.Ignore);
-        float limitedHeight = proposedHeight;
 
+        bool found = false;
         for (int i = 0; i < hitCount; i++)
         {
             RaycastHit hit = ceilingHits[i];
-            if (hit.collider == null ||
-                hit.collider == hazardCollider ||
-                hit.collider.transform.IsChildOf(transform))
+            if (IsFireCollider(hit.collider))
+            {
                 continue;
+            }
 
-            float availableHeight = Mathf.Max(0.1f, hit.distance);
-            limitedHeight = Mathf.Min(limitedHeight, availableHeight);
+            float height = originOffset + hit.distance;
+            if (height >= ceilingHeight)
+            {
+                continue;
+            }
+
+            ceilingHeight = height;
+            found = true;
         }
 
-        return limitedHeight;
+        return found;
+    }
+
+    void EvaluateUnextinguishableConditions()
+    {
+        if (CurrentArea >= Mathf.Max(unextinguishableArea, 0.01f))
+        {
+            extinguishable.SetUnextinguishable(
+                FireUnextinguishableReason.BurningAreaReachedLimit);
+        }
+
+        if (HasReachedCeiling)
+        {
+            extinguishable.SetUnextinguishable(
+                FireUnextinguishableReason.FlameReachedCeiling);
+        }
+    }
+
+    public bool IsFireCollider(Collider candidate)
+    {
+        return candidate == null ||
+               candidate == hazardCollider ||
+               candidate.transform == transform ||
+               candidate.transform.IsChildOf(transform);
     }
 
     void DisableLegacyHazardComponents()
@@ -180,10 +242,8 @@ public class FireSpreadController : MonoBehaviour
 
     void UpdateParticleScale()
     {
-        float radiusScale = CurrentRadius / Mathf.Max(initialRadius, 0.1f);
-        float heightScale = CurrentHeight / Mathf.Max(initialHeight, 0.1f);
-        // 横方向の拡大で炎が天井を突き抜けて見えないよう、高さだけに連動させる。
-        float visualScale = heightScale;
+        float radiusScale = CurrentRadius / Mathf.Max(initialRadius, 0.01f);
+        float heightScale = CurrentHeight / Mathf.Max(initialHeight, 0.01f);
 
         for (int i = 0; i < particles.Length; i++)
         {
@@ -194,22 +254,27 @@ public class FireSpreadController : MonoBehaviour
 
             ParticleSystem.MainModule main = particles[i].main;
             ParticleSystem.EmissionModule emission = particles[i].emission;
-            main.startSizeMultiplier = initialParticleSizes[i] * visualScale;
+            main.startSizeMultiplier = initialParticleSizes[i] * heightScale;
             emission.rateOverTimeMultiplier = initialEmissionRates[i] * radiusScale;
         }
     }
 
-    void SetHazardEnabled(bool enabled)
+    void SetHazardEnabled(bool value)
     {
         if (hazardCollider != null)
         {
-            hazardCollider.enabled = enabled;
+            hazardCollider.enabled = value;
         }
 
         if (hazardObstacle != null)
         {
-            hazardObstacle.enabled = enabled;
+            hazardObstacle.enabled = value;
         }
+    }
+
+    void OnDisable()
+    {
+        SetHazardEnabled(false);
     }
 
     void OnDestroy()

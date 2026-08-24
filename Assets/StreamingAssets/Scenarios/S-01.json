@@ -1,0 +1,31 @@
+{
+  "scenarioId": "S-01",
+  "name": "バックヤード出火",
+  "mapId": "Supermarket2F_Prototype",
+  "randomSeed": 20260816,
+  "timeLimitSeconds": 600,
+  "fire": {
+    "origin": [12.0, 4.05, 9.5],
+    "floor": 2,
+    "zoneCode": "2-B",
+    "zoneName": "2階バックヤード",
+    "burningObject": "段ボール",
+    "initialArea": 0.6,
+    "spreadModifier": 1.0,
+    "forceExtinguishFailure": true
+  },
+  "exits": [
+    { "id": "stair_west", "name": "西階段", "type": "Stairway", "safe": true },
+    { "id": "stair_east", "name": "東階段", "type": "Stairway", "safe": false },
+    { "id": "exit_front", "name": "正面出入口", "type": "Main", "safe": true },
+    { "id": "elevator_1", "name": "エレベーター", "type": "Elevator", "prohibited": true }
+  ],
+  "customers": {
+    "total": 12,
+    "knowledge": { "all": 3, "partial": 5, "none": 4 },
+    "normalcyBias": { "high": 3, "mid": 6, "low": 3 },
+    "stragglers": [
+      { "spawn": "restroom_2f", "knowledge": "none", "normalcyBias": "high" }
+    ]
+  }
+}
