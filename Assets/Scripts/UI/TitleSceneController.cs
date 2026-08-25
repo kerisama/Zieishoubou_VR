@@ -27,7 +27,8 @@ public sealed class TitleSceneController : MonoBehaviour
     {
         None,
         Recon,
-        Practice
+        Practice,
+        ScenarioBuild
     }
 
     public enum MultiplayerRole
@@ -99,6 +100,8 @@ public sealed class TitleSceneController : MonoBehaviour
 
     Button titleStartButton;
     Button reconButton;
+    Button scenarioBuildButton;
+    Button scenarioLoadButton;
     Button quitButton;
     Button singleButton;
     Button multiButton;
@@ -222,6 +225,8 @@ public sealed class TitleSceneController : MonoBehaviour
 
         titleStartButton = FindButton(titlePanel.transform, "Start");
         reconButton = FindButton(titlePanel.transform, "Recon");
+        scenarioBuildButton = FindButton(titlePanel.transform, "ScenarioBuild");
+        scenarioLoadButton = FindButton(titlePanel.transform, "ScenarioLoad");
         quitButton = FindButton(titlePanel.transform, "Quit");
         singleButton = FindButton(modeSelect.transform, "Single");
         multiButton = FindButton(modeSelect.transform, "Multi");
@@ -230,7 +235,18 @@ public sealed class TitleSceneController : MonoBehaviour
         firemanButton = FindButton(roleSelect.transform, "Fireman");
         escortButton = FindButton(roleSelect.transform, "Escort");
 
-        if (titleStartButton == null || reconButton == null || quitButton == null ||
+        if (scenarioBuildButton == null && reconButton != null)
+        {
+            scenarioBuildButton = CloneButton(
+                reconButton,
+                reconButton.transform.parent,
+                "ScenarioBuild",
+                "シナリオ作成");
+            scenarioBuildButton.transform.SetSiblingIndex(reconButton.transform.GetSiblingIndex() + 1);
+        }
+
+        if (titleStartButton == null || reconButton == null || scenarioBuildButton == null ||
+            quitButton == null ||
             singleButton == null || multiButton == null || modeSelectReturnButton == null ||
             reportButton == null || firemanButton == null || escortButton == null)
         {
@@ -291,6 +307,11 @@ public sealed class TitleSceneController : MonoBehaviour
     {
         SetButtonAction(titleStartButton, ShowModeSelect);
         SetButtonAction(reconButton, OpenRecon);
+        SetButtonAction(scenarioBuildButton, OpenScenarioBuild);
+        if (scenarioLoadButton != null)
+        {
+            SetButtonAction(scenarioLoadButton, LoadScenarioFromTitle);
+        }
         SetButtonAction(quitButton, QuitGame);
 
         SetButtonAction(singleButton, SelectSingle);
@@ -855,6 +876,38 @@ public sealed class TitleSceneController : MonoBehaviour
         SelectedRole = TrainingRole.None;
         SelectedGameMode = GameMode.Recon;
         LoadGameScene();
+    }
+
+    public void OpenScenarioBuild()
+    {
+        multiplayerSession?.StopSession();
+        SelectedRole = TrainingRole.None;
+        SelectedMultiplayerRole = MultiplayerRole.None;
+        SelectedGameMode = GameMode.ScenarioBuild;
+        ScenarioRuntimeState.SetActive(null, string.Empty);
+        LoadGameScene();
+    }
+
+    public void LoadScenarioFromTitle()
+    {
+        if (!ScenarioFileSystem.TryLoadWithDialog(
+                out ScenarioDefinition scenario,
+                out string path,
+                out string error))
+        {
+            if (!string.IsNullOrEmpty(error))
+            {
+                Debug.LogError(error, this);
+            }
+            return;
+        }
+
+        multiplayerSession?.StopSession();
+        ScenarioRuntimeState.SetActive(scenario, path);
+        SelectedRole = TrainingRole.None;
+        SelectedMultiplayerRole = MultiplayerRole.None;
+        roleSelectOrigin = RoleSelectOrigin.None;
+        ShowModeSelect();
     }
 
     public void StartTraining()

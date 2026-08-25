@@ -29,6 +29,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     const string ReadyRequestMessage = "READY_REQUEST";
     const string ReadyStateMessage = "READY_STATE";
     const string LoadGameMessage = "LOAD_GAME";
+    const string ScenarioStateMessage = "SCENARIO_STATE";
     const string GameCommandMessage = "GAME_COMMAND";
     const string GameStateMessage = "GAME_STATE";
 
@@ -393,6 +394,19 @@ public sealed class LanMultiplayerSession : MonoBehaviour
                 }
                 break;
 
+            case ScenarioStateMessage:
+                if (fields.Length == 2)
+                {
+                    string scenarioJson = DecodeField(fields[1]);
+                    if (!ScenarioRuntimeState.TryApplyNetworkPayload(
+                            scenarioJson, out string scenarioError))
+                    {
+                        ScenarioRuntimeState.SetActive(null, string.Empty);
+                        Debug.LogError("LanMultiplayerSession: " + scenarioError, this);
+                    }
+                }
+                break;
+
             case GameStateMessage:
                 if (fields.Length == 3 && gameLoadIssued)
                 {
@@ -480,6 +494,16 @@ public sealed class LanMultiplayerSession : MonoBehaviour
             {
                 return;
             }
+        }
+
+        string scenarioPayload = ScenarioRuntimeState.CreateNetworkPayload();
+        bool scenarioSent = roomService.BroadcastSessionMessage(
+            LocalPeerId,
+            ScenarioStateMessage + "|" + EncodeField(scenarioPayload));
+        if (!scenarioSent)
+        {
+            Debug.LogError("LanMultiplayerSession: シナリオを全参加者へ送信できませんでした。", this);
+            return;
         }
 
         gameLoadIssued = true;

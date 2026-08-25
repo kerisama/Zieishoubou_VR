@@ -1,0 +1,646 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.SceneManagement;
+
+public sealed class ScenarioObjectMarker : MonoBehaviour
+{
+    public ScenarioObjectRecord Record { get; private set; }
+    public GameObject GoalIndicator { get; set; }
+
+    public void Initialize(ScenarioObjectRecord record)
+    {
+        Record = record;
+    }
+
+    public void CaptureTransform()
+    {
+        if (Record == null)
+        {
+            return;
+        }
+
+        Record.position = new ScenarioVector3(transform.position);
+        Record.eulerAngles = new ScenarioVector3(transform.eulerAngles);
+    }
+}
+
+/// <summary>
+/// Game シーン内に既に置かれている実物を、シナリオ用複製元として収集する。
+/// </summary>
+public sealed class ScenarioSceneCatalog
+{
+    readonly Dictionary<ScenarioObjectKind, GameObject> templates =
+        new Dictionary<ScenarioObjectKind, GameObject>();
+    readonly HashSet<GameObject> originalObjects = new HashSet<GameObject>();
+    readonly List<Vector3> boundsSamples = new List<Vector3>();
+
+    public Scene Scene { get; private set; }
+    public Bounds PlacementBounds { get; private set; }
+    public float GroundPlaneY { get; private set; }
+    public GameObject PlayerTemplate => GetTemplate(ScenarioObjectKind.Player);
+
+    public static ScenarioSceneCatalog Capture(Scene scene)
+    {
+        ScenarioSceneCatalog catalog = new ScenarioSceneCatalog { Scene = scene };
+        catalog.CaptureComponents();
+        catalog.CalculatePlacementBounds();
+        return catalog;
+    }
+
+    public GameObject GetTemplate(ScenarioObjectKind kind)
+    {
+        templates.TryGetValue(kind, out GameObject template);
+        return template;
+    }
+
+    public bool HasTemplate(ScenarioObjectKind kind)
+    {
+        return GetTemplate(kind) != null;
+    }
+
+    public float GetTemplateHeight(ScenarioObjectKind kind)
+    {
+        GameObject template = GetTemplate(kind);
+        return template != null ? template.transform.position.y : GroundPlaneY;
+    }
+
+    public void DisableOriginals(bool keepPlayer)
+    {
+        foreach (GameObject original in originalObjects)
+        {
+            if (original == null || (keepPlayer && original == PlayerTemplate))
+            {
+                continue;
+            }
+            original.SetActive(false);
+        }
+    }
+
+    public GameObject Spawn(
+        ScenarioObjectRecord record,
+        bool editorPreview,
+        Transform generatedGoalRoot = null)
+    {
+        if (record == null)
+        {
+            return null;
+        }
+
+        GameObject template = GetTemplate(record.kind);
+        if (template == null)
+        {
+            Debug.LogError("シナリオ配置用の複製元がありません: " + record.kind);
+            return null;
+        }
+
+        GameObject instance = UnityEngine.Object.Instantiate(template);
+        instance.name = "Scenario_" + record.kind + "_" + record.id;
+        if (instance.scene != Scene)
+        {
+            SceneManager.MoveGameObjectToScene(instance, Scene);
+        }
+
+        instance.transform.SetPositionAndRotation(
+            record.position.ToVector3(),
+            Quaternion.Euler(record.eulerAngles.ToVector3()));
+
+        ScenarioObjectMarker marker = instance.GetComponent<ScenarioObjectMarker>();
+        if (marker == null)
+        {
+            marker = instance.AddComponent<ScenarioObjectMarker>();
+        }
+        marker.Initialize(record);
+
+        ConfigureInstance(instance, record, marker, generatedGoalRoot);
+        if (editorPreview)
+        {
+            PrepareEditorPreview(instance);
+        }
+        EnsureClickableCollider(instance);
+        instance.SetActive(true);
+        return instance;
+    }
+
+    public static EmployeeAgentMove.EmployeeBehavior ToEmployeeBehavior(
+        TitleSceneController.TrainingRole role)
+    {
+        switch (role)
+        {
+            case TitleSceneController.TrainingRole.Report:
+                return EmployeeAgentMove.EmployeeBehavior.EmergencyCallMode;
+            case TitleSceneController.TrainingRole.Fireman:
+                return EmployeeAgentMove.EmployeeBehavior.FireFighterMode;
+            case TitleSceneController.TrainingRole.Escort:
+            default:
+                return EmployeeAgentMove.EmployeeBehavior.LeadGroup;
+        }
+    }
+
+    public static void ConfigureInstance(
+        GameObject instance,
+        ScenarioObjectRecord record,
+        ScenarioObjectMarker marker,
+        Transform generatedGoalRoot)
+    {
+        CustomerAgentMove[] customers = instance.GetComponentsInChildren<CustomerAgentMove>(true);
+        foreach (CustomerAgentMove customer in customers)
+        {
+            switch (record.customerKnowledge)
+            {
+                case ScenarioCustomerKnowledge.None:
+                    customer.knowledgeMode = CustomerAgentMove.KnowledgeMode.NoneKnownSearch;
+                    customer.findGoalsByTagOnStart = false;
+                    customer.knownGoalsManual = Array.Empty<Transform>();
+                    customer.autoPickRandomSubset = false;
+                    break;
+                case ScenarioCustomerKnowledge.Partial:
+                    customer.knowledgeMode = CustomerAgentMove.KnowledgeMode.PartialKnown;
+                    customer.findGoalsByTagOnStart = false;
+                    customer.autoPickRandomSubset = false;
+                    if (record.hasKnownGoalPosition)
+                    {
+                        Transform goal = CreateKnownGoal(record, generatedGoalRoot);
+                        customer.knownGoalsManual = new[] { goal };
+                        if (marker != null && goal != null)
+                        {
+                            marker.GoalIndicator = goal.gameObject;
+                        }
+                    }
+                    else
+                    {
+                        customer.knownGoalsManual = Array.Empty<Transform>();
+                    }
+                    break;
+                case ScenarioCustomerKnowledge.All:
+                default:
+                    customer.knowledgeMode = CustomerAgentMove.KnowledgeMode.AllKnown;
+                    customer.findGoalsByTagOnStart = true;
+                    customer.knownGoalsManual = Array.Empty<Transform>();
+                    customer.autoPickRandomSubset = false;
+                    break;
+            }
+        }
+
+        EmployeeAgentMove[] employees = instance.GetComponentsInChildren<EmployeeAgentMove>(true);
+        foreach (EmployeeAgentMove employee in employees)
+        {
+            employee.behaviorMode = ToEmployeeBehavior(record.role);
+        }
+
+        FireSpreadController[] fires = instance.GetComponentsInChildren<FireSpreadController>(true);
+        foreach (FireSpreadController fire in fires)
+        {
+            fire.spreadInterval = Mathf.Max(0.1f, record.fireSpreadInterval);
+        }
+    }
+
+    public static void PrepareEditorPreview(GameObject instance)
+    {
+        foreach (NavMeshAgent agent in instance.GetComponentsInChildren<NavMeshAgent>(true))
+        {
+            agent.enabled = false;
+        }
+        foreach (CharacterController controller in instance.GetComponentsInChildren<CharacterController>(true))
+        {
+            controller.enabled = false;
+        }
+        foreach (Rigidbody body in instance.GetComponentsInChildren<Rigidbody>(true))
+        {
+            body.isKinematic = true;
+            body.useGravity = false;
+        }
+        foreach (Animator animator in instance.GetComponentsInChildren<Animator>(true))
+        {
+            animator.enabled = false;
+        }
+        foreach (AudioSource audioSource in instance.GetComponentsInChildren<AudioSource>(true))
+        {
+            audioSource.enabled = false;
+        }
+        foreach (Camera camera in instance.GetComponentsInChildren<Camera>(true))
+        {
+            camera.enabled = false;
+        }
+        foreach (AudioListener listener in instance.GetComponentsInChildren<AudioListener>(true))
+        {
+            listener.enabled = false;
+        }
+
+        DisableBehaviours<CustomerAgentMove>(instance);
+        DisableBehaviours<EmployeeAgentMove>(instance);
+        DisableBehaviours<PlayerMovement>(instance);
+        DisableBehaviours<MouseLook>(instance);
+        DisableBehaviours<PlayerExtinguisherController>(instance);
+        DisableBehaviours<PlayerCustomerCommand>(instance);
+        DisableBehaviours<PhoneInteractor>(instance);
+        DisableBehaviours<FireSpreadController>(instance);
+    }
+
+    static void DisableBehaviours<T>(GameObject instance) where T : Behaviour
+    {
+        foreach (T behaviour in instance.GetComponentsInChildren<T>(true))
+        {
+            behaviour.enabled = false;
+        }
+    }
+
+    static Transform CreateKnownGoal(ScenarioObjectRecord record, Transform root)
+    {
+        GameObject goalObject = new GameObject("KnownGoal_" + record.id);
+        if (root != null)
+        {
+            goalObject.transform.SetParent(root, false);
+        }
+        goalObject.transform.position = record.knownGoalPosition.ToVector3();
+        return goalObject.transform;
+    }
+
+    static void EnsureClickableCollider(GameObject instance)
+    {
+        Collider[] existingColliders = instance.GetComponentsInChildren<Collider>(true);
+        foreach (Collider existing in existingColliders)
+        {
+            if (existing.enabled)
+            {
+                return;
+            }
+        }
+
+        Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
+        BoxCollider collider = instance.AddComponent<BoxCollider>();
+        if (renderers.Length == 0)
+        {
+            collider.center = Vector3.up;
+            collider.size = new Vector3(1f, 2f, 1f);
+            return;
+        }
+
+        Bounds bounds = renderers[0].bounds;
+        for (int index = 1; index < renderers.Length; index++)
+        {
+            bounds.Encapsulate(renderers[index].bounds);
+        }
+
+        Vector3 localMin = instance.transform.InverseTransformPoint(bounds.min);
+        Vector3 localMax = instance.transform.InverseTransformPoint(bounds.max);
+        collider.center = (localMin + localMax) * 0.5f;
+        collider.size = new Vector3(
+            Mathf.Max(0.25f, Mathf.Abs(localMax.x - localMin.x)),
+            Mathf.Max(0.25f, Mathf.Abs(localMax.y - localMin.y)),
+            Mathf.Max(0.25f, Mathf.Abs(localMax.z - localMin.z)));
+    }
+
+    void CaptureComponents()
+    {
+        GameObject player = FindPlayerObject(Scene);
+        AddTemplate(ScenarioObjectKind.Player, player);
+
+        foreach (CustomerAgentMove customer in
+                 UnityEngine.Object.FindObjectsByType<CustomerAgentMove>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (IsUsableSceneObject(customer.gameObject))
+            {
+                AddOriginal(ScenarioObjectKind.Customer, customer.gameObject);
+            }
+        }
+
+        foreach (EmployeeAgentMove employee in
+                 UnityEngine.Object.FindObjectsByType<EmployeeAgentMove>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (IsUsableSceneObject(employee.gameObject))
+            {
+                AddOriginal(ScenarioObjectKind.Employee, employee.gameObject);
+            }
+        }
+
+        foreach (FireExtinguishable fire in
+                 UnityEngine.Object.FindObjectsByType<FireExtinguishable>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (IsUsableSceneObject(fire.gameObject))
+            {
+                AddOriginal(ScenarioObjectKind.Fire, fire.gameObject);
+            }
+        }
+
+        foreach (PhoneInteractor phone in
+                 UnityEngine.Object.FindObjectsByType<PhoneInteractor>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (IsUsableSceneObject(phone.gameObject))
+            {
+                AddOriginal(ScenarioObjectKind.Telephone, phone.gameObject);
+            }
+        }
+
+        foreach (Transform transform in
+                 UnityEngine.Object.FindObjectsByType<Transform>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (!IsUsableSceneObject(transform.gameObject) ||
+                transform.GetComponentInParent<Canvas>(true) != null ||
+                IsUnderPlayer(transform))
+            {
+                continue;
+            }
+
+            string normalized = transform.name.ToLowerInvariant().Replace(" ", "_");
+            bool nameMatches = normalized == "fire_extinguisher" ||
+                               normalized.StartsWith("fire_extinguisher_(") ||
+                               normalized.StartsWith("fire_extinguisher (") ||
+                               normalized == "extinguisher";
+            bool tagged = false;
+            try
+            {
+                tagged = transform.CompareTag("Extinguisher");
+            }
+            catch (UnityException)
+            {
+                // The tag is optional in older versions of the scene.
+            }
+
+            if (nameMatches || tagged)
+            {
+                AddOriginal(ScenarioObjectKind.Extinguisher, transform.gameObject);
+            }
+        }
+
+        GroundPlaneY = player != null ? player.transform.position.y : 0f;
+    }
+
+    void AddTemplate(ScenarioObjectKind kind, GameObject value)
+    {
+        if (value == null)
+        {
+            return;
+        }
+        if (!templates.ContainsKey(kind))
+        {
+            templates.Add(kind, value);
+        }
+        originalObjects.Add(value);
+        boundsSamples.Add(value.transform.position);
+    }
+
+    void AddOriginal(ScenarioObjectKind kind, GameObject value)
+    {
+        if (value == null || value.GetComponentInParent<ScenarioObjectMarker>(true) != null)
+        {
+            return;
+        }
+        AddTemplate(kind, value);
+    }
+
+    bool IsUsableSceneObject(GameObject value)
+    {
+        return value != null && value.scene == Scene &&
+               value.GetComponentInParent<ScenarioObjectMarker>(true) == null;
+    }
+
+    static bool IsUnderPlayer(Transform value)
+    {
+        Transform current = value;
+        while (current != null)
+        {
+            if (current.name == "Player")
+            {
+                return true;
+            }
+            current = current.parent;
+        }
+        return false;
+    }
+
+    void CalculatePlacementBounds()
+    {
+        float exitHeightTotal = 0f;
+        int exitHeightCount = 0;
+        foreach (Transform transform in
+                 UnityEngine.Object.FindObjectsByType<Transform>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (transform.gameObject.scene == Scene && transform.CompareTag("Exit"))
+            {
+                boundsSamples.Add(transform.position);
+                exitHeightTotal += transform.position.y;
+                exitHeightCount++;
+            }
+        }
+
+        if (exitHeightCount > 0)
+        {
+            GroundPlaneY = exitHeightTotal / exitHeightCount;
+        }
+
+        if (boundsSamples.Count == 0)
+        {
+            PlacementBounds = new Bounds(Vector3.zero, new Vector3(40f, 1f, 40f));
+            return;
+        }
+
+        Bounds bounds = new Bounds(boundsSamples[0], Vector3.zero);
+        for (int index = 1; index < boundsSamples.Count; index++)
+        {
+            Vector3 sample = boundsSamples[index];
+            if (Mathf.Abs(sample.x) < 5000f && Mathf.Abs(sample.z) < 5000f)
+            {
+                bounds.Encapsulate(sample);
+            }
+        }
+
+        Vector3 size = bounds.size;
+        size.x = Mathf.Max(25f, size.x + 16f);
+        size.y = Mathf.Max(1f, size.y);
+        size.z = Mathf.Max(25f, size.z + 16f);
+        bounds.size = size;
+        PlacementBounds = bounds;
+    }
+
+    static GameObject FindNamedObject(Scene scene, string objectName)
+    {
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
+            foreach (Transform transform in transforms)
+            {
+                if (transform.name == objectName)
+                {
+                    return transform.gameObject;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static GameObject FindPlayerObject(Scene scene)
+    {
+        foreach (PlayerMovement movement in
+                 UnityEngine.Object.FindObjectsByType<PlayerMovement>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (movement.gameObject.scene != scene)
+            {
+                continue;
+            }
+
+            Transform current = movement.transform;
+            while (current.parent != null && current.name != "Player")
+            {
+                current = current.parent;
+            }
+            return current.gameObject;
+        }
+
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            if (root.name == "Player" && root.GetComponent<RectTransform>() == null)
+            {
+                return root;
+            }
+        }
+        return FindNamedObject(scene, "Player");
+    }
+}
+
+/// <summary>
+/// 保存済みシナリオを Practice 開始直前に実体化する。
+/// </summary>
+public static class ScenarioPracticeLoader
+{
+    const string GameSceneName = "Game";
+    static int appliedSceneHandle = -1;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void Reset()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        appliedSceneHandle = -1;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Register()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        ApplyIfNeeded(scene);
+    }
+
+    public static void ApplyIfNeeded(Scene scene)
+    {
+        if (!scene.IsValid() || scene.name != GameSceneName ||
+            appliedSceneHandle == scene.handle ||
+            TitleSceneController.SelectedGameMode != TitleSceneController.GameMode.Practice ||
+            !ScenarioRuntimeState.HasActiveScenario)
+        {
+            return;
+        }
+
+        ScenarioDefinition scenario = ScenarioRuntimeState.GetActiveCopy();
+        if (scenario == null)
+        {
+            return;
+        }
+
+        ScenarioSceneCatalog catalog = ScenarioSceneCatalog.Capture(scene);
+        catalog.DisableOriginals(true);
+
+        GameObject goalsObject = new GameObject("ScenarioRuntimeGoals");
+        SceneManager.MoveGameObjectToScene(goalsObject, scene);
+
+        ScenarioObjectRecord selectedPlayer = SelectPlayerRecord(scenario.objects);
+        GameObject player = catalog.PlayerTemplate;
+        if (player != null && selectedPlayer != null)
+        {
+            ApplyPlayerStart(player, selectedPlayer);
+        }
+
+        bool singlePlayer =
+            TitleSceneController.SelectedMultiplayerRole ==
+            TitleSceneController.MultiplayerRole.None;
+
+        foreach (ScenarioObjectRecord record in scenario.objects)
+        {
+            if (record == null)
+            {
+                continue;
+            }
+
+            if (record.kind == ScenarioObjectKind.Player)
+            {
+                if (ReferenceEquals(record, selectedPlayer) || !singlePlayer)
+                {
+                    continue;
+                }
+
+                ScenarioObjectRecord employeeRecord = record.Clone();
+                employeeRecord.kind = ScenarioObjectKind.Employee;
+                catalog.Spawn(employeeRecord, false, goalsObject.transform);
+                continue;
+            }
+
+            catalog.Spawn(record, false, goalsObject.transform);
+        }
+
+        appliedSceneHandle = scene.handle;
+        Debug.Log(
+            "シナリオを Practice に適用しました: " + scenario.scenarioName +
+            " (" + scenario.objects.Count + " objects)");
+    }
+
+    static void ApplyPlayerStart(GameObject player, ScenarioObjectRecord record)
+    {
+        CharacterController[] controllers =
+            player.GetComponentsInChildren<CharacterController>(true);
+        bool[] enabledStates = new bool[controllers.Length];
+        for (int index = 0; index < controllers.Length; index++)
+        {
+            enabledStates[index] = controllers[index].enabled;
+            controllers[index].enabled = false;
+        }
+
+        player.transform.SetPositionAndRotation(
+            record.position.ToVector3(),
+            Quaternion.Euler(record.eulerAngles.ToVector3()));
+        Physics.SyncTransforms();
+
+        for (int index = 0; index < controllers.Length; index++)
+        {
+            controllers[index].enabled = enabledStates[index];
+        }
+    }
+
+    static ScenarioObjectRecord SelectPlayerRecord(List<ScenarioObjectRecord> records)
+    {
+        if (records == null)
+        {
+            return null;
+        }
+
+        ScenarioObjectRecord first = null;
+        foreach (ScenarioObjectRecord record in records)
+        {
+            if (record == null || record.kind != ScenarioObjectKind.Player)
+            {
+                continue;
+            }
+
+            if (first == null)
+            {
+                first = record;
+            }
+            if (record.role == TitleSceneController.SelectedRole)
+            {
+                return record;
+            }
+        }
+        return first;
+    }
+}

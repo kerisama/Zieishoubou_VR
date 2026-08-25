@@ -133,6 +133,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return;
         }
 
+        ScenarioPracticeLoader.ApplyIfNeeded(scene);
+
         foreach (GameObject root in scene.GetRootGameObjects())
         {
             GameMultiplayerController existing =
@@ -173,7 +175,9 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return;
         }
 
-        localPlayer = FindSceneObject(gameObject.scene, "Player")?.transform;
+        ScenarioPracticeLoader.ApplyIfNeeded(gameObject.scene);
+
+        localPlayer = ScenarioSceneCatalog.FindPlayerObject(gameObject.scene)?.transform;
         if (localPlayer == null)
         {
             Debug.LogError("GameMultiplayerController: Playerが見つかりません。", this);

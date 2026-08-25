@@ -21,6 +21,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     public GameObject UIforPractice => practicePanel;
     public GameObject UIforRecon => reconPanel;
     public GameObject UIforResult => resultPanel;
+    public GameObject UIforScenarioBuild => scenarioBuildPanel;
     public TMP_Text Situation => situationText;
     public TMP_Text ToDo => toDoText;
     public TMP_Text TimeDisplay => timeDisplayText;
@@ -32,6 +33,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     GameObject practicePanel;
     GameObject reconPanel;
     GameObject resultPanel;
+    GameObject scenarioBuildPanel;
     GameObject keypadPanel;
     GameObject dialogueRoot;
     TMP_Text situationText;
@@ -80,6 +82,15 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
+        if (TitleSceneController.SelectedGameMode == TitleSceneController.GameMode.Practice)
+        {
+            ScenarioPracticeLoader.ApplyIfNeeded(scene);
+        }
+        else if (TitleSceneController.SelectedGameMode == TitleSceneController.GameMode.ScenarioBuild)
+        {
+            ScenarioBuildController.EnsureForScene(scene, loadMode);
+        }
+
         foreach (GameObject root in scene.GetRootGameObjects())
         {
             GameSceneUIController existing =
@@ -119,11 +130,31 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
+        if (TitleSceneController.SelectedGameMode == TitleSceneController.GameMode.Practice)
+        {
+            ScenarioPracticeLoader.ApplyIfNeeded(gameObject.scene);
+        }
+
         practicePanel = FindSceneObject(gameObject.scene, "UIforPractice");
         reconPanel = FindSceneObject(gameObject.scene, "UIforRecon");
         resultPanel = FindSceneObject(gameObject.scene, "UIforResult");
+        scenarioBuildPanel = FindSceneObject(gameObject.scene, "UIforScenarioBuild");
         keypadPanel = FindSceneObject(gameObject.scene, "KeypadPanel");
         dialogueRoot = FindSceneObject(gameObject.scene, "DialogueRoot");
+
+        currentMode = TitleSceneController.SelectedGameMode;
+        if (currentMode == TitleSceneController.GameMode.ScenarioBuild)
+        {
+            SetPanelActive(practicePanel, false);
+            SetPanelActive(reconPanel, false);
+            SetPanelActive(resultPanel, false);
+            SetPanelActive(keypadPanel, false);
+            SetPanelActive(dialogueRoot, false);
+            ScenarioBuildController.EnsureForScene(gameObject.scene);
+            initialized = true;
+            enabled = false;
+            return;
+        }
 
         if (resultPanel != null)
         {
@@ -171,7 +202,6 @@ public sealed class GameSceneUIController : MonoBehaviour
             canvas.transform.localScale = Vector3.one;
         }
 
-        currentMode = TitleSceneController.SelectedGameMode;
         if (currentMode == TitleSceneController.GameMode.None)
         {
             // Gameシーンを直接再生した場合は訓練UIを表示する。
@@ -181,11 +211,12 @@ public sealed class GameSceneUIController : MonoBehaviour
         practicePanel.SetActive(currentMode == TitleSceneController.GameMode.Practice);
         reconPanel.SetActive(currentMode == TitleSceneController.GameMode.Recon);
         resultPanel.SetActive(false);
+        SetPanelActive(scenarioBuildPanel, false);
 
         titleButton.onClick.RemoveListener(ReturnToTitle);
         titleButton.onClick.AddListener(ReturnToTitle);
 
-        player = FindSceneObject(gameObject.scene, "Player")?.transform;
+        player = ScenarioSceneCatalog.FindPlayerObject(gameObject.scene)?.transform;
         CacheExits();
 
         if (currentMode == TitleSceneController.GameMode.Recon)
@@ -202,6 +233,14 @@ public sealed class GameSceneUIController : MonoBehaviour
         {
             RefreshPracticeDisplay();
             RefreshTimeDisplay();
+        }
+    }
+
+    static void SetPanelActive(GameObject panel, bool active)
+    {
+        if (panel != null)
+        {
+            panel.SetActive(active);
         }
     }
 
