@@ -52,6 +52,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     bool returningToTitle;
     bool warnedMissingExit;
     bool initialized;
+    bool networkExitNotified;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetSceneHook()
@@ -223,7 +224,20 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
-        if (HasPlayerReachedExit())
+        if (GameMultiplayerController.IsActive)
+        {
+            if (GameMultiplayerController.Instance.IsTrainingFinished)
+            {
+                ShowPracticeResult();
+                return;
+            }
+
+            if (!networkExitNotified && HasPlayerReachedExit())
+            {
+                networkExitNotified = GameMultiplayerController.TryNotifyLocalExit();
+            }
+        }
+        else if (HasPlayerReachedExit())
         {
             ShowPracticeResult();
             return;
@@ -243,7 +257,18 @@ public sealed class GameSceneUIController : MonoBehaviour
         // 再表示されても同じフレーム内に非表示へ戻す。
         HideReportingUi();
 
-        if (HasPlayerReachedExit())
+        if (GameMultiplayerController.IsActive)
+        {
+            if (GameMultiplayerController.Instance.IsTrainingFinished)
+            {
+                ReturnToTitle();
+            }
+            else if (!networkExitNotified && HasPlayerReachedExit())
+            {
+                networkExitNotified = GameMultiplayerController.TryNotifyLocalExit();
+            }
+        }
+        else if (HasPlayerReachedExit())
         {
             ReturnToTitle();
         }
@@ -404,6 +429,11 @@ public sealed class GameSceneUIController : MonoBehaviour
 
     void ReturnToTitle()
     {
+        if (GameMultiplayerController.TryRequestReturnToTitle())
+        {
+            return;
+        }
+
         returningToTitle = true;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -423,9 +453,10 @@ public sealed class GameSceneUIController : MonoBehaviour
 
     void RefreshTimeDisplay()
     {
-        int elapsedSeconds = Mathf.Max(
-            0,
-            Mathf.FloorToInt(Time.unscaledTime - trainingStartedAt));
+        float elapsedTime = GameMultiplayerController.IsActive
+            ? GameMultiplayerController.Instance.SynchronizedElapsedTime
+            : Time.unscaledTime - trainingStartedAt;
+        int elapsedSeconds = Mathf.Max(0, Mathf.FloorToInt(elapsedTime));
         if (elapsedSeconds == lastDisplayedSecond)
         {
             return;
@@ -490,20 +521,28 @@ public sealed class GameSceneUIController : MonoBehaviour
                 $"火災状況：火災発生中（残り{activeFireCount}箇所）";
         }
 
+        bool reportCompleted = GameMultiplayerController.IsActive &&
+                               GameMultiplayerController.Instance.IsReportCompleted;
         toDoText.text = BuildToDoText(
             TitleSceneController.SelectedRole,
             activeFireCount,
-            fireExtinguished);
+            fireExtinguished,
+            reportCompleted);
     }
 
     static string BuildToDoText(
         TitleSceneController.TrainingRole role,
         int activeFireCount,
-        bool fireExtinguished)
+        bool fireExtinguished,
+        bool reportCompleted)
     {
         switch (role)
         {
             case TitleSceneController.TrainingRole.Report:
+                if (reportCompleted)
+                {
+                    return "ToDo（通報・報告）：消防への通報が完了しました。避難してください。";
+                }
                 if (activeFireCount > 0)
                 {
                     return "ToDo（通報・報告）：火災場所と状況を確認し、消防へ通報してください。";

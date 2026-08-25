@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 #if UNITY_EDITOR
@@ -8,8 +10,8 @@ using UnityEditor;
 #endif
 
 /// <summary>
-/// Titleシーンの画面遷移と役割説明を管理する。
-/// シーン上の既存UIはオブジェクト名で接続し、RoleInfoは実行時に構築する。
+/// Titleシーンのモード選択、LANルーム待機、役割説明の画面遷移を管理する。
+/// シーン上の既存UIはオブジェクト名で接続し、不足する画面は既存パネルを複製して構築する。
 /// </summary>
 public sealed class TitleSceneController : MonoBehaviour
 {
@@ -26,6 +28,21 @@ public sealed class TitleSceneController : MonoBehaviour
         None,
         Recon,
         Practice
+    }
+
+    public enum MultiplayerRole
+    {
+        None,
+        Host,
+        Slave
+    }
+
+    enum RoleSelectOrigin
+    {
+        None,
+        Single,
+        Host,
+        Slave
     }
 
     const string TitleSceneName = "Title";
@@ -57,22 +74,44 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public static TrainingRole SelectedRole { get; private set; }
     public static GameMode SelectedGameMode { get; private set; }
+    public static MultiplayerRole SelectedMultiplayerRole { get; private set; }
 
     public GameObject TitlePanel => titlePanel;
+    public GameObject ModeSelect => modeSelect;
+    public GameObject MultiPlay => multiPlay;
+    public GameObject HostRoom => hostRoom;
+    public GameObject SlaveRoom => slaveRoom;
     public GameObject RoleSelect => roleSelect;
     public GameObject RoleInfo => roleInfo;
     public TMP_Text RoleTitleText => roleTitleText;
     public TMP_Text ActionText => actionText;
 
     GameObject titlePanel;
+    GameObject modeSelect;
+    GameObject multiPlay;
+    GameObject hostRoom;
+    GameObject slaveRoom;
     GameObject roleSelect;
     GameObject roleInfo;
     TMP_Text roleTitleText;
     TMP_Text actionText;
+    TMP_Text roleSelectHeadingText;
 
     Button titleStartButton;
     Button reconButton;
     Button quitButton;
+    Button singleButton;
+    Button multiButton;
+    Button modeSelectReturnButton;
+    Button hostButton;
+    Button slaveButton;
+    Button multiPlayReturnButton;
+    Button hostStartButton;
+    Button hostMembersSurface;
+    Button hostRoomReturnButton;
+    Button slaveRoomTemplateButton;
+    Button slaveRefreshButton;
+    Button slaveRoomReturnButton;
     Button reportButton;
     Button firemanButton;
     Button escortButton;
@@ -80,6 +119,18 @@ public sealed class TitleSceneController : MonoBehaviour
     Button returnButton;
     Button roleStartButton;
 
+    TMP_Text hostMembersText;
+    readonly List<Button> slaveRoomButtons = new List<Button>();
+    LanMultiplayerSession multiplayerSession;
+    LanRoomService lanRoom;
+    RoleSelectOrigin roleSelectOrigin;
+    TrainingRole pendingRole;
+    string roleSelectionStatus = string.Empty;
+    bool loadingGameScene;
+    bool slaveWaitingForHost;
+    string hostStatus = string.Empty;
+    string slaveStatus = string.Empty;
+    string joinedRoomName = string.Empty;
     bool initialized;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -88,6 +139,7 @@ public sealed class TitleSceneController : MonoBehaviour
         SceneManager.sceneLoaded -= EnsureControllerForScene;
         SelectedRole = TrainingRole.None;
         SelectedGameMode = GameMode.None;
+        SelectedMultiplayerRole = MultiplayerRole.None;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -145,11 +197,12 @@ public sealed class TitleSceneController : MonoBehaviour
         }
 
         titlePanel = FindSceneObject("TitlePanel");
+        modeSelect = FindSceneObject("ModeSelect");
         roleSelect = FindSceneObject("RoleSelect");
 
-        if (titlePanel == null || roleSelect == null)
+        if (titlePanel == null || modeSelect == null || roleSelect == null)
         {
-            Debug.LogError("TitleSceneController: TitlePanelまたはRoleSelectが見つかりません。", this);
+            Debug.LogError("TitleSceneController: TitlePanel、ModeSelect、RoleSelectのいずれかが見つかりません。", this);
             enabled = false;
             return;
         }
@@ -164,16 +217,21 @@ public sealed class TitleSceneController : MonoBehaviour
 
         // 保存時のGameビュー解像度に依存しない状態へ戻す。
         canvasTransform.localScale = Vector3.one;
+        StretchToParent(modeSelect.transform as RectTransform);
         StretchToParent(roleSelect.transform as RectTransform);
 
         titleStartButton = FindButton(titlePanel.transform, "Start");
         reconButton = FindButton(titlePanel.transform, "Recon");
         quitButton = FindButton(titlePanel.transform, "Quit");
+        singleButton = FindButton(modeSelect.transform, "Single");
+        multiButton = FindButton(modeSelect.transform, "Multi");
+        modeSelectReturnButton = FindButton(modeSelect.transform, "Return");
         reportButton = FindButton(roleSelect.transform, "Report");
         firemanButton = FindButton(roleSelect.transform, "Fireman");
         escortButton = FindButton(roleSelect.transform, "Escort");
 
         if (titleStartButton == null || reconButton == null || quitButton == null ||
+            singleButton == null || multiButton == null || modeSelectReturnButton == null ||
             reportButton == null || firemanButton == null || escortButton == null)
         {
             Debug.LogError("TitleSceneController: 必要なボタンがTitleシーンに揃っていません。", this);
@@ -195,14 +253,34 @@ public sealed class TitleSceneController : MonoBehaviour
             roleSelectReturnButton.transform.SetAsLastSibling();
         }
 
+        CreateOrConnectMultiplayerPanels(canvasTransform);
         CreateOrConnectRoleInfo(canvasTransform);
-        if (roleInfo == null || roleTitleText == null || actionText == null ||
+        if (multiPlay == null || hostRoom == null || slaveRoom == null ||
+            hostButton == null || slaveButton == null || multiPlayReturnButton == null ||
+            hostStartButton == null || hostMembersText == null || hostRoomReturnButton == null ||
+            slaveRoomTemplateButton == null || slaveRefreshButton == null || slaveRoomReturnButton == null ||
+            roleInfo == null || roleTitleText == null || actionText == null ||
             roleSelectReturnButton == null || returnButton == null || roleStartButton == null)
         {
-            Debug.LogError("TitleSceneController: RoleInfoを構築できませんでした。", this);
+            Debug.LogError("TitleSceneController: 画面遷移に必要なUIを構築できませんでした。", this);
             enabled = false;
             return;
         }
+
+        roleSelectHeadingText = FindPanelHeading(roleSelect);
+
+        multiplayerSession = LanMultiplayerSession.Instance;
+        lanRoom = multiplayerSession.RoomService;
+        lanRoom.RoomsChanged += UpdateSlaveRoomButtons;
+        lanRoom.MembersChanged += UpdateHostMembers;
+        lanRoom.StatusChanged += HandleLanStatusChanged;
+        lanRoom.JoinedRoom += HandleJoinedRoom;
+        lanRoom.ConnectionLost += HandleConnectionLost;
+        lanRoom.SessionStarted += HandleNetworkSessionStarted;
+        multiplayerSession.RoleAssignmentsChanged += HandleRoleAssignmentsChanged;
+        multiplayerSession.ReadyStateChanged += HandleReadyStateChanged;
+        multiplayerSession.RoleRequestRejected += HandleRoleRequestRejected;
+        multiplayerSession.GameSceneRequested += HandleSynchronizedGameStart;
 
         ConnectButtons();
         initialized = true;
@@ -211,48 +289,159 @@ public sealed class TitleSceneController : MonoBehaviour
 
     void ConnectButtons()
     {
-        titleStartButton.onClick.RemoveAllListeners();
-        titleStartButton.onClick.AddListener(ShowRoleSelect);
+        SetButtonAction(titleStartButton, ShowModeSelect);
+        SetButtonAction(reconButton, OpenRecon);
+        SetButtonAction(quitButton, QuitGame);
 
-        reconButton.onClick.RemoveAllListeners();
-        reconButton.onClick.AddListener(OpenRecon);
+        SetButtonAction(singleButton, SelectSingle);
+        SetButtonAction(multiButton, ShowMultiPlay);
+        SetButtonAction(modeSelectReturnButton, ReturnToTitle);
 
-        quitButton.onClick.RemoveAllListeners();
-        quitButton.onClick.AddListener(QuitGame);
+        SetButtonAction(hostButton, ShowHostRoom);
+        SetButtonAction(slaveButton, ShowSlaveRoom);
+        SetButtonAction(multiPlayReturnButton, ShowModeSelect);
 
-        reportButton.onClick.RemoveAllListeners();
-        reportButton.onClick.AddListener(SelectReport);
+        SetButtonAction(hostStartButton, StartWithCurrentMembers);
+        SetButtonAction(hostRoomReturnButton, ShowMultiPlay);
+        SetButtonAction(slaveRefreshButton, RefreshRooms);
+        SetButtonAction(slaveRoomReturnButton, ShowMultiPlay);
 
-        firemanButton.onClick.RemoveAllListeners();
-        firemanButton.onClick.AddListener(SelectFireman);
+        SetButtonAction(reportButton, SelectReport);
+        SetButtonAction(firemanButton, SelectFireman);
+        SetButtonAction(escortButton, SelectEscort);
+        SetButtonAction(roleSelectReturnButton, ReturnFromRoleSelect);
+        SetButtonAction(returnButton, ReturnToRoleSelect);
+        SetButtonAction(roleStartButton, StartTraining);
+    }
 
-        escortButton.onClick.RemoveAllListeners();
-        escortButton.onClick.AddListener(SelectEscort);
+    void OnDestroy()
+    {
+        if (lanRoom == null)
+        {
+            return;
+        }
 
-        roleSelectReturnButton.onClick.RemoveAllListeners();
-        roleSelectReturnButton.onClick.AddListener(ReturnToTitle);
-
-        returnButton.onClick.RemoveAllListeners();
-        returnButton.onClick.AddListener(ReturnToRoleSelect);
-
-        roleStartButton.onClick.RemoveAllListeners();
-        roleStartButton.onClick.AddListener(StartTraining);
+        lanRoom.RoomsChanged -= UpdateSlaveRoomButtons;
+        lanRoom.MembersChanged -= UpdateHostMembers;
+        lanRoom.StatusChanged -= HandleLanStatusChanged;
+        lanRoom.JoinedRoom -= HandleJoinedRoom;
+        lanRoom.ConnectionLost -= HandleConnectionLost;
+        lanRoom.SessionStarted -= HandleNetworkSessionStarted;
+        if (multiplayerSession != null)
+        {
+            multiplayerSession.RoleAssignmentsChanged -= HandleRoleAssignmentsChanged;
+            multiplayerSession.ReadyStateChanged -= HandleReadyStateChanged;
+            multiplayerSession.RoleRequestRejected -= HandleRoleRequestRejected;
+            multiplayerSession.GameSceneRequested -= HandleSynchronizedGameStart;
+        }
+        lanRoom = null;
+        multiplayerSession = null;
     }
 
     public void ShowTitle()
     {
+        multiplayerSession?.StopSession();
         SelectedRole = TrainingRole.None;
         SelectedGameMode = GameMode.None;
+        SelectedMultiplayerRole = MultiplayerRole.None;
+        roleSelectOrigin = RoleSelectOrigin.None;
+        pendingRole = TrainingRole.None;
+        roleSelectionStatus = string.Empty;
+        loadingGameScene = false;
+        ResetSlaveWaitingState();
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         SetOnlyActive(titlePanel);
         SelectButton(titleStartButton);
     }
 
+    public void ShowModeSelect()
+    {
+        multiplayerSession?.StopSession();
+        SelectedRole = TrainingRole.None;
+        SelectedMultiplayerRole = MultiplayerRole.None;
+        roleSelectOrigin = RoleSelectOrigin.None;
+        pendingRole = TrainingRole.None;
+        roleSelectionStatus = string.Empty;
+        ResetSlaveWaitingState();
+        SetOnlyActive(modeSelect);
+        SelectButton(singleButton);
+    }
+
+    public void SelectSingle()
+    {
+        multiplayerSession?.StopSession();
+        SelectedMultiplayerRole = MultiplayerRole.None;
+        roleSelectOrigin = RoleSelectOrigin.Single;
+        ShowRoleSelect();
+    }
+
+    public void ShowMultiPlay()
+    {
+        multiplayerSession?.StopSession();
+        SelectedRole = TrainingRole.None;
+        SelectedMultiplayerRole = MultiplayerRole.None;
+        roleSelectOrigin = RoleSelectOrigin.None;
+        hostStatus = string.Empty;
+        pendingRole = TrainingRole.None;
+        roleSelectionStatus = string.Empty;
+        ResetSlaveWaitingState();
+        SetOnlyActive(multiPlay);
+        SelectButton(hostButton);
+    }
+
+    public void ShowHostRoom()
+    {
+        ResetSlaveWaitingState();
+        SelectedRole = TrainingRole.None;
+        SelectedMultiplayerRole = MultiplayerRole.Host;
+        roleSelectOrigin = RoleSelectOrigin.Host;
+        hostStatus = "参加者を待っています。";
+        SetOnlyActive(hostRoom);
+
+        string playerName = GetLocalPlayerName();
+        string roomName = playerName + " の部屋";
+        if (!lanRoom.StartHost(roomName, playerName, out string error))
+        {
+            hostStartButton.interactable = false;
+            hostMembersText.text = error + "\n戻るボタンで前の画面へ戻ってください。";
+            SelectButton(hostRoomReturnButton);
+            return;
+        }
+
+        hostStartButton.interactable = true;
+        UpdateHostMembers();
+        SelectButton(hostStartButton);
+    }
+
+    public void ShowSlaveRoom()
+    {
+        SelectedRole = TrainingRole.None;
+        SelectedMultiplayerRole = MultiplayerRole.Slave;
+        roleSelectOrigin = RoleSelectOrigin.Slave;
+        ResetSlaveWaitingState();
+        SetOnlyActive(slaveRoom);
+
+        if (!lanRoom.StartDiscovery(out string error))
+        {
+            slaveStatus = error;
+            slaveRefreshButton.interactable = true;
+        }
+
+        UpdateSlaveRoomButtons();
+        SelectButton(slaveRefreshButton);
+    }
+
     public void ShowRoleSelect()
     {
+        if (roleSelectOrigin == RoleSelectOrigin.None)
+        {
+            roleSelectOrigin = RoleSelectOrigin.Single;
+        }
+
         SetOnlyActive(roleSelect);
-        SelectButton(reportButton);
+        UpdateMultiplayerRoleButtons();
+        SelectButton(GetFirstAvailableRoleButton());
     }
 
     public void ReturnToTitle()
@@ -260,19 +449,50 @@ public sealed class TitleSceneController : MonoBehaviour
         ShowTitle();
     }
 
+    public void ReturnFromRoleSelect()
+    {
+        if (roleSelectOrigin == RoleSelectOrigin.Host || roleSelectOrigin == RoleSelectOrigin.Slave)
+        {
+            ShowMultiPlay();
+            return;
+        }
+
+        ShowModeSelect();
+    }
+
     public void SelectReport()
     {
-        ShowRoleInfo(TrainingRole.Report);
+        SelectRole(TrainingRole.Report);
     }
 
     public void SelectFireman()
     {
-        ShowRoleInfo(TrainingRole.Fireman);
+        SelectRole(TrainingRole.Fireman);
     }
 
     public void SelectEscort()
     {
-        ShowRoleInfo(TrainingRole.Escort);
+        SelectRole(TrainingRole.Escort);
+    }
+
+    void SelectRole(TrainingRole role)
+    {
+        if (SelectedMultiplayerRole == MultiplayerRole.None ||
+            multiplayerSession == null || !multiplayerSession.IsSessionActive)
+        {
+            ShowRoleInfo(role);
+            return;
+        }
+
+        pendingRole = role;
+        roleSelectionStatus = "Hostへ役割を確認しています…";
+        UpdateMultiplayerRoleButtons();
+        if (!multiplayerSession.RequestRole(role))
+        {
+            pendingRole = TrainingRole.None;
+            roleSelectionStatus = "役割の選択を送信できませんでした。";
+            UpdateMultiplayerRoleButtons();
+        }
     }
 
     public void ShowRoleInfo(TrainingRole role)
@@ -285,15 +505,349 @@ public sealed class TitleSceneController : MonoBehaviour
         }
 
         SelectedRole = role;
+        pendingRole = TrainingRole.None;
         roleTitleText.text = GetRoleName(role) + "：操作方法";
         actionText.text = GetRoleAction(role);
+        roleStartButton.interactable = true;
+        SetButtonLabel(roleStartButton, "スタート", 38f);
         SetOnlyActive(roleInfo);
         SelectButton(returnButton);
     }
 
     public void ReturnToRoleSelect()
     {
+        if (multiplayerSession != null && multiplayerSession.IsSessionActive &&
+            multiplayerSession.IsLocalReady)
+        {
+            multiplayerSession.SetLocalReady(false);
+        }
         ShowRoleSelect();
+    }
+
+    public void StartWithCurrentMembers()
+    {
+        if (!lanRoom.StartHostedSession(out string error))
+        {
+            hostStatus = error;
+            UpdateHostMembers();
+        }
+    }
+
+    public void RefreshRooms()
+    {
+        if (slaveWaitingForHost)
+        {
+            return;
+        }
+
+        slaveStatus = "同じLAN内の部屋を検索しています…";
+        if (!lanRoom.StartDiscovery(out string error))
+        {
+            slaveStatus = error;
+        }
+        UpdateSlaveRoomButtons();
+    }
+
+    void JoinSelectedRoom(LanRoomService.RoomInfo room)
+    {
+        if (room == null || slaveWaitingForHost)
+        {
+            return;
+        }
+
+        slaveWaitingForHost = true;
+        joinedRoomName = room.Name;
+        slaveStatus = room.Name + " に接続しています…";
+        UpdateSlaveRoomButtons();
+
+        if (!lanRoom.JoinRoom(room, GetLocalPlayerName(), out string error))
+        {
+            slaveWaitingForHost = false;
+            joinedRoomName = string.Empty;
+            slaveStatus = error;
+            UpdateSlaveRoomButtons();
+        }
+    }
+
+    void HandleLanStatusChanged(string status)
+    {
+        if (hostRoom != null && hostRoom.activeSelf)
+        {
+            hostStatus = status;
+            UpdateHostMembers();
+        }
+
+        if (slaveRoom != null && slaveRoom.activeSelf)
+        {
+            slaveStatus = status;
+            UpdateSlaveRoomButtons();
+        }
+    }
+
+    void HandleJoinedRoom(string roomName)
+    {
+        if (slaveRoom == null || !slaveRoom.activeSelf)
+        {
+            return;
+        }
+
+        slaveWaitingForHost = true;
+        joinedRoomName = roomName;
+        slaveStatus = "Hostの「このメンバーで始める」を待っています…";
+        UpdateSlaveRoomButtons();
+        SelectButton(slaveRoomReturnButton);
+    }
+
+    void HandleConnectionLost()
+    {
+        if (SelectedMultiplayerRole != MultiplayerRole.Slave)
+        {
+            return;
+        }
+
+
+        if ((roleSelect != null && roleSelect.activeSelf) ||
+            (roleInfo != null && roleInfo.activeSelf))
+        {
+            SelectedRole = TrainingRole.None;
+            pendingRole = TrainingRole.None;
+            ShowSlaveRoom();
+            slaveStatus = "Hostとの接続が終了しました。\n部屋を再検索しています…";
+            UpdateSlaveRoomButtons();
+            return;
+        }
+
+        if (slaveRoom == null || !slaveRoom.activeSelf)
+        {
+            return;
+        }
+
+        string connectionResult = string.IsNullOrWhiteSpace(slaveStatus)
+            ? "Hostとの接続が終了しました。"
+            : slaveStatus;
+        ResetSlaveWaitingState();
+        if (!lanRoom.StartDiscovery(out string error))
+        {
+            slaveStatus = connectionResult + "\n" + error;
+        }
+        else
+        {
+            slaveStatus = connectionResult + "\n部屋を再検索しています…";
+        }
+        UpdateSlaveRoomButtons();
+    }
+
+    void HandleNetworkSessionStarted()
+    {
+        bool cameFromHost = hostRoom != null && hostRoom.activeSelf;
+        bool cameFromSlave = slaveRoom != null && slaveRoom.activeSelf;
+        if (!cameFromHost && !cameFromSlave)
+        {
+            return;
+        }
+
+        roleSelectOrigin = cameFromHost ? RoleSelectOrigin.Host : RoleSelectOrigin.Slave;
+        SelectedMultiplayerRole = cameFromHost ? MultiplayerRole.Host : MultiplayerRole.Slave;
+        ResetSlaveWaitingState();
+        pendingRole = TrainingRole.None;
+        roleSelectionStatus = "参加者ごとに異なる役割を選択してください。";
+        ShowRoleSelect();
+    }
+
+    void HandleRoleAssignmentsChanged()
+    {
+        if (multiplayerSession == null || !multiplayerSession.IsSessionActive)
+        {
+            return;
+        }
+
+        TrainingRole localRole = multiplayerSession.LocalRole;
+        UpdateMultiplayerRoleButtons();
+        if (pendingRole != TrainingRole.None && localRole == pendingRole)
+        {
+            SelectedRole = localRole;
+            roleSelectionStatus = GetRoleName(localRole) + "を選択しました。";
+            ShowRoleInfo(localRole);
+        }
+    }
+
+    void HandleReadyStateChanged()
+    {
+        if (roleInfo == null || !roleInfo.activeSelf || multiplayerSession == null)
+        {
+            return;
+        }
+
+        if (multiplayerSession.IsLocalReady)
+        {
+            roleStartButton.interactable = false;
+            SetButtonLabel(roleStartButton, "準備完了（待機中）", 31f);
+        }
+    }
+
+    void HandleRoleRequestRejected(string reason)
+    {
+        pendingRole = TrainingRole.None;
+        roleSelectionStatus = string.IsNullOrWhiteSpace(reason)
+            ? "その役割は選択できません。"
+            : reason;
+        if (roleSelect != null && !roleSelect.activeSelf)
+        {
+            SetOnlyActive(roleSelect);
+        }
+        UpdateMultiplayerRoleButtons();
+        SelectButton(GetFirstAvailableRoleButton());
+    }
+
+    void HandleSynchronizedGameStart()
+    {
+        if (loadingGameScene || multiplayerSession == null ||
+            !multiplayerSession.IsSessionActive)
+        {
+            return;
+        }
+
+        TrainingRole assignedRole = multiplayerSession.LocalRole;
+        if (assignedRole == TrainingRole.None)
+        {
+            Debug.LogError("TitleSceneController: Hostからゲーム開始を受信しましたが役割が未割当です。", this);
+            return;
+        }
+
+        loadingGameScene = true;
+        SelectedRole = assignedRole;
+        SelectedGameMode = GameMode.Practice;
+        LoadGameScene();
+    }
+
+    void UpdateHostMembers()
+    {
+        if (hostMembersText == null || lanRoom == null)
+        {
+            return;
+        }
+
+        List<string> members = lanRoom.GetMembers();
+        string roomName = lanRoom.HostedRoomName;
+        if (members.Count == 0)
+        {
+            if (!string.IsNullOrWhiteSpace(hostStatus))
+            {
+                hostMembersText.text = hostStatus;
+            }
+            return;
+        }
+
+        var lines = new List<string>
+        {
+            string.IsNullOrWhiteSpace(roomName) ? "参加メンバー" : roomName,
+            "参加メンバー " + members.Count + "/3"
+        };
+        for (int i = 0; i < members.Count; i++)
+        {
+            lines.Add("・" + members[i]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(hostStatus))
+        {
+            lines.Add(hostStatus);
+        }
+        hostMembersText.text = string.Join("\n", lines);
+    }
+
+    void UpdateSlaveRoomButtons()
+    {
+        if (slaveRoomTemplateButton == null || lanRoom == null)
+        {
+            return;
+        }
+
+        if (slaveWaitingForHost)
+        {
+            EnsureSlaveRoomButtonCount(1);
+            HideSlaveRoomButtonsAfter(1);
+            Button waitingSurface = slaveRoomButtons[0];
+            waitingSurface.gameObject.SetActive(true);
+            waitingSurface.interactable = false;
+            string title = string.IsNullOrWhiteSpace(joinedRoomName) ? "部屋へ接続中" : joinedRoomName;
+            SetButtonLabel(waitingSurface, title + "\n" + slaveStatus, 26f);
+            slaveRefreshButton.interactable = false;
+            return;
+        }
+
+        List<LanRoomService.RoomInfo> rooms = lanRoom.GetRooms();
+        int visibleRoomCount = Mathf.Min(rooms.Count, 5);
+        EnsureSlaveRoomButtonCount(Mathf.Max(1, visibleRoomCount));
+        HideSlaveRoomButtonsAfter(Mathf.Max(1, visibleRoomCount));
+        slaveRefreshButton.interactable = true;
+
+        if (visibleRoomCount == 0)
+        {
+            Button statusSurface = slaveRoomButtons[0];
+            statusSurface.gameObject.SetActive(true);
+            statusSurface.interactable = false;
+            string message = string.IsNullOrWhiteSpace(slaveStatus)
+                ? "参加できる部屋がありません。\n更新して再検索してください。"
+                : slaveStatus;
+            SetButtonLabel(statusSurface, message, 25f);
+            return;
+        }
+
+        for (int i = 0; i < visibleRoomCount; i++)
+        {
+            LanRoomService.RoomInfo room = rooms[i];
+            Button roomButton = slaveRoomButtons[i];
+            bool isFull = room.MemberCount >= room.Capacity;
+            roomButton.gameObject.name = "Room_" + room.Id;
+            roomButton.gameObject.SetActive(true);
+            roomButton.enabled = true;
+            roomButton.interactable = !isFull;
+            SetButtonLabel(
+                roomButton,
+                room.Name + "  （" + room.MemberCount + "/" + room.Capacity + "）" +
+                (isFull ? " 満員" : string.Empty),
+                30f);
+            if (isFull)
+            {
+                roomButton.onClick = new Button.ButtonClickedEvent();
+            }
+            else
+            {
+                SetButtonAction(roomButton, () => JoinSelectedRoom(room));
+            }
+        }
+    }
+
+    void EnsureSlaveRoomButtonCount(int count)
+    {
+        while (slaveRoomButtons.Count < count)
+        {
+            Button clone = Instantiate(slaveRoomTemplateButton, slaveRoomTemplateButton.transform.parent);
+            clone.gameObject.name = "Room";
+            clone.transform.SetSiblingIndex(slaveRefreshButton.transform.GetSiblingIndex());
+            slaveRoomButtons.Add(clone);
+        }
+    }
+
+    void HideSlaveRoomButtonsAfter(int count)
+    {
+        for (int i = count; i < slaveRoomButtons.Count; i++)
+        {
+            slaveRoomButtons[i].gameObject.SetActive(false);
+        }
+    }
+
+    void ResetSlaveWaitingState()
+    {
+        slaveWaitingForHost = false;
+        joinedRoomName = string.Empty;
+        slaveStatus = string.Empty;
+    }
+
+    static string GetLocalPlayerName()
+    {
+        string deviceName = SystemInfo.deviceName;
+        return string.IsNullOrWhiteSpace(deviceName) ? "Player" : deviceName;
     }
 
     public void OpenRecon()
@@ -313,6 +867,27 @@ public sealed class TitleSceneController : MonoBehaviour
         }
 
         SelectedGameMode = GameMode.Practice;
+        if (SelectedMultiplayerRole != MultiplayerRole.None)
+        {
+            if (multiplayerSession == null || !multiplayerSession.IsSessionActive)
+            {
+                Debug.LogError("TitleSceneController: マルチプレイ接続が終了しています。", this);
+                ShowMultiPlay();
+                return;
+            }
+
+            roleStartButton.interactable = false;
+            SetButtonLabel(roleStartButton, "準備完了（待機中）", 31f);
+            if (!multiplayerSession.SetLocalReady(true))
+            {
+                roleStartButton.interactable = true;
+                SetButtonLabel(roleStartButton, "スタート", 38f);
+                Debug.LogError("TitleSceneController: 準備完了をHostへ送信できませんでした。", this);
+                return;
+            }
+            return;
+        }
+
         LoadGameScene();
     }
 
@@ -333,6 +908,11 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
+        if (SelectedMultiplayerRole == MultiplayerRole.None ||
+            multiplayerSession == null || !multiplayerSession.IsSessionActive)
+        {
+            multiplayerSession?.StopSession();
+        }
         SceneManager.LoadScene(gameSceneName);
     }
 
@@ -343,6 +923,26 @@ public sealed class TitleSceneController : MonoBehaviour
             titlePanel.SetActive(activePanel == titlePanel);
         }
 
+        if (modeSelect != null)
+        {
+            modeSelect.SetActive(activePanel == modeSelect);
+        }
+
+        if (multiPlay != null)
+        {
+            multiPlay.SetActive(activePanel == multiPlay);
+        }
+
+        if (hostRoom != null)
+        {
+            hostRoom.SetActive(activePanel == hostRoom);
+        }
+
+        if (slaveRoom != null)
+        {
+            slaveRoom.SetActive(activePanel == slaveRoom);
+        }
+
         if (roleSelect != null)
         {
             roleSelect.SetActive(activePanel == roleSelect);
@@ -351,6 +951,137 @@ public sealed class TitleSceneController : MonoBehaviour
         if (roleInfo != null)
         {
             roleInfo.SetActive(activePanel == roleInfo);
+        }
+    }
+
+    void CreateOrConnectMultiplayerPanels(RectTransform canvasTransform)
+    {
+        multiPlay = GetOrClonePanel(canvasTransform, "MultiPlay");
+        hostRoom = GetOrClonePanel(canvasTransform, "HostRoom");
+        slaveRoom = GetOrClonePanel(canvasTransform, "SlaveRoom");
+
+        if (multiPlay == null || hostRoom == null || slaveRoom == null)
+        {
+            return;
+        }
+
+        SetPanelHeading(multiPlay, "マルチプレイ");
+        PreparePanelColumn(multiPlay, 500f);
+        hostButton = FindButtonAny(multiPlay.transform, "Host", "Single");
+        slaveButton = FindButtonAny(multiPlay.transform, "Slave", "Multi");
+        multiPlayReturnButton = FindButton(multiPlay.transform, "Return");
+        ConfigureButton(hostButton, "Host", "Host（部屋を作る）", 38f);
+        ConfigureButton(slaveButton, "Slave", "Slave（部屋に入る）", 38f);
+        ConfigureButton(multiPlayReturnButton, "Return", "戻る", 38f);
+
+        SetPanelHeading(hostRoom, "Host：部屋を作成");
+        PreparePanelColumn(hostRoom, 620f);
+        hostStartButton = FindButtonAny(hostRoom.transform, "StartMembers", "Single");
+        hostMembersSurface = FindButtonAny(hostRoom.transform, "Members", "Multi");
+        hostRoomReturnButton = FindButton(hostRoom.transform, "Return");
+        ConfigureButton(hostStartButton, "StartMembers", "このメンバーで始める", 32f);
+        ConfigureButton(hostMembersSurface, "Members", "参加メンバー", 27f);
+        ConfigureButton(hostRoomReturnButton, "Return", "戻る", 38f);
+        if (hostStartButton != null)
+        {
+            (hostStartButton.transform as RectTransform).sizeDelta = new Vector2(700f, 95f);
+        }
+        if (hostMembersSurface != null)
+        {
+            hostMembersSurface.onClick = new Button.ButtonClickedEvent();
+            hostMembersSurface.navigation = new Navigation { mode = Navigation.Mode.None };
+            hostMembersSurface.enabled = false;
+            RectTransform membersRect = hostMembersSurface.transform as RectTransform;
+            membersRect.sizeDelta = new Vector2(700f, 210f);
+            hostMembersText = hostMembersSurface.GetComponentInChildren<TMP_Text>(true);
+            if (hostMembersText != null)
+            {
+                hostMembersText.textWrappingMode = TextWrappingModes.Normal;
+                hostMembersText.overflowMode = TextOverflowModes.Ellipsis;
+                hostMembersText.alignment = TextAlignmentOptions.Center;
+                hostMembersText.raycastTarget = false;
+            }
+
+            if (hostStartButton != null)
+            {
+                hostMembersSurface.transform.SetSiblingIndex(hostStartButton.transform.GetSiblingIndex());
+            }
+        }
+
+        SetPanelHeading(slaveRoom, "Slave：部屋を選ぶ");
+        PreparePanelColumn(slaveRoom, 760f);
+        slaveRoomTemplateButton = FindButtonAny(slaveRoom.transform, "Room", "Single");
+        slaveRefreshButton = FindButtonAny(slaveRoom.transform, "Refresh", "Multi");
+        slaveRoomReturnButton = FindButton(slaveRoom.transform, "Return");
+        ConfigureButton(slaveRoomTemplateButton, "Room", "部屋を検索しています…", 27f);
+        ConfigureButton(slaveRefreshButton, "Refresh", "更新", 36f);
+        ConfigureButton(slaveRoomReturnButton, "Return", "戻る", 38f);
+        if (slaveRoomTemplateButton != null)
+        {
+            (slaveRoomTemplateButton.transform as RectTransform).sizeDelta = new Vector2(700f, 90f);
+            slaveRoomButtons.Clear();
+            slaveRoomButtons.Add(slaveRoomTemplateButton);
+        }
+
+        multiPlay.SetActive(false);
+        hostRoom.SetActive(false);
+        slaveRoom.SetActive(false);
+    }
+
+    GameObject GetOrClonePanel(RectTransform canvasTransform, string panelName)
+    {
+        Transform existing = FindChild(canvasTransform, panelName);
+        if (existing != null)
+        {
+            StretchToParent(existing as RectTransform);
+            return existing.gameObject;
+        }
+
+        GameObject clone = Instantiate(modeSelect, canvasTransform);
+        clone.name = panelName;
+        StretchToParent(clone.transform as RectTransform);
+        clone.transform.SetAsLastSibling();
+        clone.SetActive(false);
+        return clone;
+    }
+
+    static void SetPanelHeading(GameObject panel, string heading)
+    {
+        Transform column = FindChild(panel.transform, "Column");
+        if (column == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < column.childCount; i++)
+        {
+            TMP_Text text = column.GetChild(i).GetComponent<TMP_Text>();
+            if (text == null)
+            {
+                continue;
+            }
+
+            text.text = heading;
+            text.fontSize = 52f;
+            text.textWrappingMode = TextWrappingModes.Normal;
+            return;
+        }
+    }
+
+    static void PreparePanelColumn(GameObject panel, float height)
+    {
+        RectTransform column = FindChild(panel.transform, "Column") as RectTransform;
+        if (column == null)
+        {
+            return;
+        }
+
+        column.anchoredPosition = Vector2.zero;
+        column.sizeDelta = new Vector2(700f, height);
+        VerticalLayoutGroup layout = column.GetComponent<VerticalLayoutGroup>();
+        if (layout != null)
+        {
+            layout.spacing = 12f;
         }
     }
 
@@ -420,7 +1151,7 @@ public sealed class TitleSceneController : MonoBehaviour
         Button clone = Instantiate(source, parent);
         clone.gameObject.name = objectName;
         clone.gameObject.SetActive(true);
-        clone.onClick.RemoveAllListeners();
+        clone.onClick = new Button.ButtonClickedEvent();
 
         TMP_Text text = clone.GetComponentInChildren<TMP_Text>(true);
         if (text != null)
@@ -429,6 +1160,55 @@ public sealed class TitleSceneController : MonoBehaviour
         }
 
         return clone;
+    }
+
+    static void ConfigureButton(Button button, string objectName, string label, float fontSize)
+    {
+        if (button == null)
+        {
+            return;
+        }
+
+        button.gameObject.name = objectName;
+        button.gameObject.SetActive(true);
+        button.enabled = true;
+        button.interactable = true;
+        button.onClick = new Button.ButtonClickedEvent();
+        SetButtonLabel(button, label, fontSize);
+    }
+
+    static void SetButtonLabel(Button button, string label, float fontSize)
+    {
+        if (button == null)
+        {
+            return;
+        }
+
+        TMP_Text text = button.GetComponentInChildren<TMP_Text>(true);
+        if (text == null)
+        {
+            return;
+        }
+
+        text.text = label;
+        if (fontSize > 0f)
+        {
+            text.fontSize = fontSize;
+        }
+        text.textWrappingMode = TextWrappingModes.Normal;
+        text.overflowMode = TextOverflowModes.Ellipsis;
+    }
+
+    static void SetButtonAction(Button button, UnityAction action)
+    {
+        if (button == null)
+        {
+            return;
+        }
+
+        // 新しいイベントへ差し替え、シーンに残ったPersistent Listenerも含めて一本化する。
+        button.onClick = new Button.ButtonClickedEvent();
+        button.onClick.AddListener(action);
     }
 
     static string GetRoleName(TrainingRole role)
@@ -461,6 +1241,87 @@ public sealed class TitleSceneController : MonoBehaviour
         }
     }
 
+    void UpdateMultiplayerRoleButtons()
+    {
+        SetButtonLabel(reportButton, ReportRoleName, 38f);
+        SetButtonLabel(firemanButton, FiremanRoleName, 38f);
+        SetButtonLabel(escortButton, EscortRoleName, 38f);
+
+        bool isNetworkRoleSelection = SelectedMultiplayerRole != MultiplayerRole.None &&
+                                      multiplayerSession != null &&
+                                      multiplayerSession.IsSessionActive;
+        if (!isNetworkRoleSelection)
+        {
+            reportButton.interactable = true;
+            firemanButton.interactable = true;
+            escortButton.interactable = true;
+            if (roleSelectHeadingText != null)
+            {
+                roleSelectHeadingText.text = "役割を選択";
+            }
+            return;
+        }
+
+        TrainingRole localRole = multiplayerSession.LocalRole;
+        ConfigureRoleChoiceButton(reportButton, TrainingRole.Report, localRole);
+        ConfigureRoleChoiceButton(firemanButton, TrainingRole.Fireman, localRole);
+        ConfigureRoleChoiceButton(escortButton, TrainingRole.Escort, localRole);
+        if (roleSelectHeadingText != null)
+        {
+            roleSelectHeadingText.text = string.IsNullOrWhiteSpace(roleSelectionStatus)
+                ? "役割を選択"
+                : "役割を選択\n" + roleSelectionStatus;
+            roleSelectHeadingText.fontSize = 44f;
+        }
+    }
+
+    void ConfigureRoleChoiceButton(Button button, TrainingRole role, TrainingRole localRole)
+    {
+        bool selectedByLocal = localRole == role;
+        bool available = selectedByLocal || multiplayerSession.IsRoleAvailable(role);
+        button.interactable = available;
+        string suffix = selectedByLocal
+            ? "（自分が選択中）"
+            : available ? string.Empty : "（選択済み）";
+        SetButtonLabel(button, GetRoleName(role) + suffix, 34f);
+    }
+
+    Button GetFirstAvailableRoleButton()
+    {
+        if (reportButton != null && reportButton.interactable)
+        {
+            return reportButton;
+        }
+        if (firemanButton != null && firemanButton.interactable)
+        {
+            return firemanButton;
+        }
+        if (escortButton != null && escortButton.interactable)
+        {
+            return escortButton;
+        }
+        return roleSelectReturnButton;
+    }
+
+    static TMP_Text FindPanelHeading(GameObject panel)
+    {
+        Transform column = panel != null ? FindChild(panel.transform, "Column") : null;
+        if (column == null)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < column.childCount; i++)
+        {
+            TMP_Text text = column.GetChild(i).GetComponent<TMP_Text>();
+            if (text != null)
+            {
+                return text;
+            }
+        }
+        return null;
+    }
+
     GameObject FindSceneObject(string objectName)
     {
         foreach (GameObject root in gameObject.scene.GetRootGameObjects())
@@ -479,6 +1340,19 @@ public sealed class TitleSceneController : MonoBehaviour
     {
         Transform match = FindChild(root, objectName);
         return match != null ? match.GetComponent<Button>() : null;
+    }
+
+    static Button FindButtonAny(Transform root, params string[] objectNames)
+    {
+        for (int i = 0; i < objectNames.Length; i++)
+        {
+            Button button = FindButton(root, objectNames[i]);
+            if (button != null)
+            {
+                return button;
+            }
+        }
+        return null;
     }
 
     static Transform FindChild(Transform root, string objectName)

@@ -37,6 +37,8 @@ public class PlayerExtinguisherController : MonoBehaviour
     float sprayEndTime;
     float dischargeRemaining;
 
+    public GameObject HeldExtinguisher => heldExtinguisher;
+
     void Awake()
     {
         if (aimCamera == null)
@@ -94,6 +96,26 @@ public class PlayerExtinguisherController : MonoBehaviour
             return;
         }
 
+        if (GameMultiplayerController.TryRequestExtinguisherPickup(this, extinguisher))
+        {
+            return;
+        }
+
+        ApplyNetworkPickup(extinguisher);
+    }
+
+    public void ApplyNetworkPickup(GameObject extinguisher)
+    {
+        if (extinguisher == null || heldExtinguisher == extinguisher)
+        {
+            return;
+        }
+
+        if (heldExtinguisher != null)
+        {
+            return;
+        }
+
         heldExtinguisher = extinguisher;
         originalParent = heldExtinguisher.transform.parent;
         heldBody = heldExtinguisher.GetComponent<Rigidbody>();
@@ -138,7 +160,7 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     void AddMissingExtinguisherColliders()
     {
-        Renderer[] renderers = FindObjectsOfType<Renderer>();
+        Renderer[] renderers = FindObjectsByType<Renderer>(FindObjectsSortMode.None);
 
         foreach (Renderer item in renderers)
         {
@@ -202,10 +224,19 @@ public class PlayerExtinguisherController : MonoBehaviour
             fireRange, targetLayers, QueryTriggerInteraction.Collide))
         {
             effectEndPoint = hit.point;
-            if (!SendExtinguisherHit(hit.collider))
+            if (!SendExtinguisherHit(hit.collider, hit.point))
             {
                 FireExtinguishable nearbyFire = FindNearestFire(hit.point, extinguishHitRadius * 2f);
-                if (nearbyFire != null) nearbyFire.ReceiveExtinguisherSpray();
+                if (nearbyFire != null)
+                {
+                    if (!GameMultiplayerController.TrySubmitExtinguisherHit(
+                            nearbyFire,
+                            hit.point,
+                            Time.deltaTime))
+                    {
+                        nearbyFire.ReceiveExtinguisherSpray();
+                    }
+                }
             }
         }
 
@@ -213,13 +244,19 @@ public class PlayerExtinguisherController : MonoBehaviour
         ShowSteamEffect(aimRay.direction);
     }
 
-    bool SendExtinguisherHit(Collider targetCollider)
+    bool SendExtinguisherHit(Collider targetCollider, Vector3 hitPoint)
     {
         FireExtinguishable fire = targetCollider.GetComponentInParent<FireExtinguishable>();
 
         if (fire != null)
         {
-            fire.ReceiveExtinguisherSpray();
+            if (!GameMultiplayerController.TrySubmitExtinguisherHit(
+                    fire,
+                    hitPoint,
+                    Time.deltaTime))
+            {
+                fire.ReceiveExtinguisherSpray();
+            }
             return true;
         }
 
@@ -232,7 +269,8 @@ public class PlayerExtinguisherController : MonoBehaviour
     {
         FireExtinguishable nearest = null;
         float bestSqr = radius * radius;
-        foreach (FireExtinguishable fire in FindObjectsOfType<FireExtinguishable>())
+        foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>(
+                     FindObjectsSortMode.None))
         {
             if (fire == null || fire.IsExtinguished || fire.IsUnextinguishable) continue;
             float sqr = (fire.transform.position - point).sqrMagnitude;
@@ -257,9 +295,30 @@ public class PlayerExtinguisherController : MonoBehaviour
 
         forward.Normalize();
 
+        Vector3 dropPosition = transform.position + forward * dropDistance;
+        Quaternion dropRotation = Quaternion.LookRotation(forward, Vector3.up);
+        if (GameMultiplayerController.TryRequestExtinguisherDrop(
+                this,
+                heldExtinguisher,
+                dropPosition,
+                dropRotation))
+        {
+            return;
+        }
+
+        ApplyNetworkDrop(dropPosition, dropRotation);
+    }
+
+    public void ApplyNetworkDrop(Vector3 dropPosition, Quaternion dropRotation)
+    {
+        if (heldExtinguisher == null)
+        {
+            return;
+        }
+
         heldExtinguisher.transform.SetParent(originalParent);
-        heldExtinguisher.transform.position = transform.position + forward * dropDistance;
-        heldExtinguisher.transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
+        heldExtinguisher.transform.position = dropPosition;
+        heldExtinguisher.transform.rotation = dropRotation;
 
         if (heldBody != null)
         {

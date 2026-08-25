@@ -176,6 +176,29 @@ public class FireSpreadController : MonoBehaviour
                candidate.transform.IsChildOf(transform);
     }
 
+    /// <summary>Hostで確定した延焼サイズをSlaveの表示・通行判定へ反映する。</summary>
+    public void ApplyNetworkState(
+        float radius,
+        float height,
+        bool hasReachedCeiling,
+        float detectedCeilingHeight)
+    {
+        CurrentRadius = Mathf.Max(radius, 0.01f);
+        CurrentHeight = Mathf.Max(height, 0.01f);
+        HasReachedCeiling = hasReachedCeiling;
+        DetectedCeilingHeight = float.IsNaN(detectedCeilingHeight)
+            ? Mathf.Infinity
+            : detectedCeilingHeight;
+
+        bool fireActive = extinguishable == null || !extinguishable.IsExtinguished;
+        if (fireActive)
+        {
+            UpdateHazardVolume();
+            UpdateParticleScale();
+        }
+        SetHazardEnabled(fireActive);
+    }
+
     void DisableLegacyHazardComponents()
     {
         Collider ownCollider = GetComponent<Collider>();

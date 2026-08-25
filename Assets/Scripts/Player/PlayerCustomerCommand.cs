@@ -75,13 +75,17 @@ public class PlayerCustomerCommand : MonoBehaviour
             aimDirection.y = 0f;
         }
 
-        SendCommandToNearbyCustomers(aimDirection);
+        if (!GameMultiplayerController.TrySubmitCustomerCommand(aimDirection, false))
+        {
+            SendCommandToNearbyCustomers(aimDirection);
+        }
         ShowCommandIndicator(aimDirection);
     }
 
     void SendCommandToNearbyCustomers(Vector3 aimDirection)
     {
-        CustomerAgentMove[] customerActions = FindObjectsOfType<CustomerAgentMove>();
+        CustomerAgentMove[] customerActions = FindObjectsByType<CustomerAgentMove>(
+            FindObjectsSortMode.None);
 
         foreach (CustomerAgentMove action in customerActions)
         {
@@ -101,7 +105,16 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     void LeadNearbyCustomers()
     {
-        CustomerAgentMove[] customerActions = FindObjectsOfType<CustomerAgentMove>();
+        Vector3 leadDirection = transform.forward;
+        leadDirection.y = 0f;
+        if (GameMultiplayerController.TrySubmitCustomerCommand(leadDirection, true))
+        {
+            ShowLeadIndicator();
+            return;
+        }
+
+        CustomerAgentMove[] customerActions = FindObjectsByType<CustomerAgentMove>(
+            FindObjectsSortMode.None);
 
         if (isLeading)
         {

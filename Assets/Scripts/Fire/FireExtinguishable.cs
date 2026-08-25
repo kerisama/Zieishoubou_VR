@@ -26,6 +26,9 @@ public class FireExtinguishable : MonoBehaviour
     bool extinguished;
 
     public bool IsExtinguished => extinguished;
+    public float SprayedTime => sprayedTime;
+    public float SprayProgress => Mathf.Clamp01(
+        sprayedTime / Mathf.Max(requiredSprayTime, 0.001f));
     public bool CanBeExtinguished => !extinguished && !IsUnextinguishable;
     public bool IsUnextinguishable => UnextinguishableReasons != FireUnextinguishableReason.None;
     public FireUnextinguishableReason UnextinguishableReasons { get; private set; }
@@ -91,6 +94,33 @@ public class FireExtinguishable : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Hostが確定した火災状態をSlave側へ反映する。
+    /// TCP上で順序保証されたスナップショットからのみ呼び出す。
+    /// </summary>
+    public void ApplyNetworkState(
+        float authoritativeSprayedTime,
+        bool authoritativeExtinguished,
+        FireUnextinguishableReason authoritativeReasons)
+    {
+        if (extinguished)
+        {
+            return;
+        }
+
+        sprayedTime = Mathf.Clamp(
+            authoritativeSprayedTime,
+            0f,
+            Mathf.Max(requiredSprayTime, 0.001f));
+        UnextinguishableReasons = authoritativeReasons;
+        UpdateScale();
+
+        if (authoritativeExtinguished)
+        {
+            ExtinguishNow();
+        }
+    }
+
     float UpdateScale()
     {
         float duration = Mathf.Max(requiredSprayTime, 0.001f);
@@ -105,6 +135,11 @@ public class FireExtinguishable : MonoBehaviour
 
     void ExtinguishNow()
     {
+        if (extinguished)
+        {
+            return;
+        }
+
         extinguished = true;
         float finalScaleRate = Mathf.Min(
             minimumScaleRate,

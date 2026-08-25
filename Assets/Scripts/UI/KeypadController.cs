@@ -326,6 +326,7 @@ public sealed class KeypadController : MonoBehaviour
         SetSubtitle(callerSubtitle, string.Empty);
         emergencyTypeButtons?.SetActive(false);
         dialogueRoot?.SetActive(false);
+        GameMultiplayerController.TryNotifyEmergencyCallCompleted();
         Close();
     }
 
