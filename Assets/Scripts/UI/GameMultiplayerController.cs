@@ -512,34 +512,85 @@ public sealed class GameMultiplayerController : MonoBehaviour
 
     void HandleExtinguishCommand(string senderId, string[] fields)
     {
-        if (fields.Length != 6 ||
-            session.GetRole(senderId) != TitleSceneController.TrainingRole.Fireman ||
-            !TryFloat(fields[2], out float sprayDelta) ||
+        if (fields.Length != 6)
+        {
+            LogRejectedExtinguish(senderId, "field-count=" + fields.Length);
+            return;
+        }
+        if (session.GetRole(senderId) != TitleSceneController.TrainingRole.Fireman)
+        {
+            LogRejectedExtinguish(senderId, "role=" + session.GetRole(senderId));
+            return;
+        }
+        if (!TryFloat(fields[2], out float sprayDelta) ||
             !TryParseVector(fields, 3, out Vector3 hitPoint))
         {
+            LogRejectedExtinguish(senderId, "invalid-numeric-payload");
             return;
         }
 
         string fireId = DecodeField(fields[1]);
         if (!firesById.TryGetValue(fireId, out FireEntity fire) ||
-            fire.Extinguishable == null || !fire.Extinguishable.CanBeExtinguished)
+            fire.Extinguishable == null)
         {
+            LogRejectedExtinguish(senderId, "unknown-fire=" + fireId);
+            return;
+        }
+        if (!fire.Extinguishable.CanBeExtinguished)
+        {
+            LogRejectedExtinguish(
+                senderId,
+                "fire-unavailable extinguished=" + fire.Extinguishable.IsExtinguished +
+                " reasons=" + fire.Extinguishable.UnextinguishableReasons);
             return;
         }
 
         Transform senderTransform = GetMemberTransform(senderId);
-        if (senderTransform == null ||
-            !MemberOwnsExtinguisher(senderId) ||
-            Vector3.Distance(
-                GetAuthoritativeMemberPosition(senderId),
-                fire.Extinguishable.transform.position) > 12f ||
-            Vector3.Distance(hitPoint, fire.Extinguishable.transform.position) > 4f)
+        if (senderTransform == null)
         {
+            LogRejectedExtinguish(senderId, "missing-player-transform");
+            return;
+        }
+        if (!MemberOwnsExtinguisher(senderId))
+        {
+            LogRejectedExtinguish(senderId, "no-extinguisher-ownership");
+            return;
+        }
+
+        float playerDistance = Vector3.Distance(
+            GetAuthoritativeMemberPosition(senderId),
+            fire.Extinguishable.transform.position);
+        if (playerDistance > 12f)
+        {
+            LogRejectedExtinguish(senderId, "player-distance=" + Float(playerDistance));
+            return;
+        }
+
+        float hitDistance = Vector3.Distance(
+            hitPoint,
+            fire.Extinguishable.transform.position);
+        if (hitDistance > 4f)
+        {
+            LogRejectedExtinguish(
+                senderId,
+                "hit-distance=" + Float(hitDistance) +
+                " fire=" + fireId +
+                " hit=" + Vector(hitPoint) +
+                " host-fire=" + Vector(fire.Extinguishable.transform.position));
             return;
         }
 
         fire.Extinguishable.ReceiveExtinguisherSpray(Mathf.Clamp(sprayDelta, 0f, 0.15f));
         BroadcastFireSnapshot();
+    }
+
+    static void LogRejectedExtinguish(string senderId, string reason)
+    {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        Debug.LogWarning(
+            "GameMultiplayerController: rejected EXTINGUISH from " + senderId +
+            " (" + reason + ").");
+#endif
     }
 
     void HandleItemPickupCommand(string senderId, string[] fields)
@@ -1484,15 +1535,64 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return string.Empty;
         }
 
-        var indices = new List<int>();
+        // Raw sibling indices are not stable across peers because runtime-created
+        // remote players and fire hazard volumes can be inserted in a different
+        // order. A name path plus the ordinal among same-named siblings remains
+        // stable while still distinguishing repeated prefab children.
+        var segments = new List<string>();
         Transform current = transformValue;
         while (current != null)
         {
-            indices.Add(current.GetSiblingIndex());
+            string encodedName = Convert.ToBase64String(
+                Encoding.UTF8.GetBytes(current.name ?? string.Empty));
+            segments.Add(
+                encodedName.Length.ToString(Invariant) + ":" + encodedName + ":" +
+                GetSameNameOrdinal(current).ToString(Invariant));
             current = current.parent;
         }
-        indices.Reverse();
-        return string.Join(".", indices);
+        segments.Reverse();
+        return string.Join("/", segments);
+    }
+
+    static int GetSameNameOrdinal(Transform value)
+    {
+        int ordinal = 0;
+        if (value.parent != null)
+        {
+            Transform parent = value.parent;
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                Transform sibling = parent.GetChild(i);
+                if (sibling == value)
+                {
+                    break;
+                }
+                if (sibling.name == value.name)
+                {
+                    ordinal++;
+                }
+            }
+            return ordinal;
+        }
+
+        Scene scene = value.gameObject.scene;
+        if (!scene.IsValid())
+        {
+            return value.GetSiblingIndex();
+        }
+        GameObject[] roots = scene.GetRootGameObjects();
+        for (int i = 0; i < roots.Length; i++)
+        {
+            if (roots[i].transform == value)
+            {
+                break;
+            }
+            if (roots[i].name == value.name)
+            {
+                ordinal++;
+            }
+        }
+        return ordinal;
     }
 
     static Color GetRoleColor(TitleSceneController.TrainingRole role)

@@ -41,10 +41,22 @@ public class FireSpreadController : MonoBehaviour
     float[] initialParticleSizes;
     float[] initialEmissionRates;
     float nextSpreadTime;
+    bool initialized;
     readonly RaycastHit[] ceilingHits = new RaycastHit[32];
 
     void Awake()
     {
+        InitializeState(true);
+    }
+
+    void InitializeState(bool evaluateLocalConditions)
+    {
+        if (initialized)
+        {
+            return;
+        }
+
+        initialized = true;
         extinguishable = GetComponent<FireExtinguishable>();
         CurrentRadius = Mathf.Max(initialRadius, 0.01f);
         CurrentHeight = Mathf.Max(initialHeight, 0.01f);
@@ -52,8 +64,11 @@ public class FireSpreadController : MonoBehaviour
         DisableLegacyHazardComponents();
         CreateHazardVolume();
         CacheParticleSettings();
-        ApplyHeightAndCeilingContact(CurrentHeight);
-        EvaluateUnextinguishableConditions();
+        if (evaluateLocalConditions)
+        {
+            ApplyHeightAndCeilingContact(CurrentHeight);
+            EvaluateUnextinguishableConditions();
+        }
         UpdateHazardVolume();
         nextSpreadTime = Time.time + Mathf.Max(spreadInterval, 0.1f);
     }
@@ -183,6 +198,11 @@ public class FireSpreadController : MonoBehaviour
         bool hasReachedCeiling,
         float detectedCeilingHeight)
     {
+        // GameMultiplayerController disables Slave-side simulation before this
+        // component's scheduled Awake. Initialize the visual/collision state on
+        // first snapshot without evaluating local authority conditions.
+        InitializeState(false);
+
         CurrentRadius = Mathf.Max(radius, 0.01f);
         CurrentHeight = Mathf.Max(height, 0.01f);
         HasReachedCeiling = hasReachedCeiling;
@@ -265,6 +285,12 @@ public class FireSpreadController : MonoBehaviour
 
     void UpdateParticleScale()
     {
+        if (particles == null || initialParticleSizes == null ||
+            initialEmissionRates == null)
+        {
+            CacheParticleSettings();
+        }
+
         float radiusScale = CurrentRadius / Mathf.Max(initialRadius, 0.01f);
         float heightScale = CurrentHeight / Mathf.Max(initialHeight, 0.01f);
 
