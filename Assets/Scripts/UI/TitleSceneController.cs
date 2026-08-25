@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -86,6 +87,7 @@ public sealed class TitleSceneController : MonoBehaviour
     public GameObject RoleInfo => roleInfo;
     public TMP_Text RoleTitleText => roleTitleText;
     public TMP_Text ActionText => actionText;
+    public TMP_Text LoadedScenarioText => loadedScenarioText;
 
     GameObject titlePanel;
     GameObject modeSelect;
@@ -97,6 +99,7 @@ public sealed class TitleSceneController : MonoBehaviour
     TMP_Text roleTitleText;
     TMP_Text actionText;
     TMP_Text roleSelectHeadingText;
+    TMP_Text loadedScenarioText;
 
     Button titleStartButton;
     Button reconButton;
@@ -136,6 +139,8 @@ public sealed class TitleSceneController : MonoBehaviour
     string joinedRoomName = string.Empty;
     bool initialized;
 
+    static string titleLoadedScenarioPath = string.Empty;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetSceneHook()
     {
@@ -143,6 +148,7 @@ public sealed class TitleSceneController : MonoBehaviour
         SelectedRole = TrainingRole.None;
         SelectedGameMode = GameMode.None;
         SelectedMultiplayerRole = MultiplayerRole.None;
+        titleLoadedScenarioPath = string.Empty;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -257,6 +263,7 @@ public sealed class TitleSceneController : MonoBehaviour
 
         // TitlePanel内のColumnが非アクティブで保存されていても表示できるようにする。
         titleStartButton.transform.parent.gameObject.SetActive(true);
+        CreateOrConnectLoadedScenarioText();
 
         roleSelectReturnButton = FindButton(roleSelect.transform, "Return");
         if (roleSelectReturnButton == null)
@@ -373,6 +380,7 @@ public sealed class TitleSceneController : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         SetOnlyActive(titlePanel);
+        RefreshLoadedScenarioText();
         SelectButton(titleStartButton);
     }
 
@@ -884,6 +892,7 @@ public sealed class TitleSceneController : MonoBehaviour
         SelectedRole = TrainingRole.None;
         SelectedMultiplayerRole = MultiplayerRole.None;
         SelectedGameMode = GameMode.ScenarioBuild;
+        titleLoadedScenarioPath = string.Empty;
         ScenarioRuntimeState.SetActive(null, string.Empty);
         LoadGameScene();
     }
@@ -904,10 +913,8 @@ public sealed class TitleSceneController : MonoBehaviour
 
         multiplayerSession?.StopSession();
         ScenarioRuntimeState.SetActive(scenario, path);
-        SelectedRole = TrainingRole.None;
-        SelectedMultiplayerRole = MultiplayerRole.None;
-        roleSelectOrigin = RoleSelectOrigin.None;
-        ShowModeSelect();
+        titleLoadedScenarioPath = path;
+        ShowTitle();
     }
 
     public void StartTraining()
@@ -1004,6 +1011,92 @@ public sealed class TitleSceneController : MonoBehaviour
         if (roleInfo != null)
         {
             roleInfo.SetActive(activePanel == roleInfo);
+        }
+    }
+
+    void CreateOrConnectLoadedScenarioText()
+    {
+        Transform column = titleStartButton != null ? titleStartButton.transform.parent : null;
+        if (column == null)
+        {
+            return;
+        }
+
+        Transform existing = FindChild(titlePanel.transform, "LoadedScenario");
+        loadedScenarioText = existing != null ? existing.GetComponent<TMP_Text>() : null;
+        if (loadedScenarioText == null)
+        {
+            TMP_Text template = FindPanelHeading(titlePanel);
+            if (template == null)
+            {
+                template = titleStartButton.GetComponentInChildren<TMP_Text>(true);
+            }
+            if (template == null)
+            {
+                Debug.LogError(
+                    "TitleSceneController: ロード済みシナリオ名の表示に使うテキストが見つかりません。",
+                    this);
+                return;
+            }
+
+            loadedScenarioText = Instantiate(template, column);
+            loadedScenarioText.gameObject.name = "LoadedScenario";
+        }
+
+        RectTransform rect = loadedScenarioText.rectTransform;
+        rect.sizeDelta = new Vector2(700f, 55f);
+        rect.localScale = Vector3.one;
+        loadedScenarioText.color = Color.white;
+        loadedScenarioText.fontSize = 32f;
+        loadedScenarioText.enableAutoSizing = true;
+        loadedScenarioText.fontSizeMin = 18f;
+        loadedScenarioText.fontSizeMax = 32f;
+        loadedScenarioText.alignment = TextAlignmentOptions.Center;
+        loadedScenarioText.textWrappingMode = TextWrappingModes.Normal;
+        loadedScenarioText.overflowMode = TextOverflowModes.Ellipsis;
+        loadedScenarioText.richText = false;
+        loadedScenarioText.raycastTarget = false;
+
+        if (scenarioLoadButton != null)
+        {
+            loadedScenarioText.transform.SetSiblingIndex(
+                scenarioLoadButton.transform.GetSiblingIndex() + 1);
+        }
+        loadedScenarioText.gameObject.SetActive(false);
+    }
+
+    void RefreshLoadedScenarioText()
+    {
+        if (loadedScenarioText == null)
+        {
+            return;
+        }
+
+        bool shouldShow =
+            ScenarioRuntimeState.HasActiveScenario &&
+            !string.IsNullOrWhiteSpace(titleLoadedScenarioPath) &&
+            string.Equals(
+                ScenarioRuntimeState.ActiveFilePath,
+                titleLoadedScenarioPath,
+                System.StringComparison.OrdinalIgnoreCase);
+        loadedScenarioText.gameObject.SetActive(shouldShow);
+        if (!shouldShow)
+        {
+            return;
+        }
+
+        string scenarioName = Path.GetFileNameWithoutExtension(titleLoadedScenarioPath);
+        if (string.IsNullOrWhiteSpace(scenarioName) &&
+            ScenarioRuntimeState.ActiveScenario != null)
+        {
+            scenarioName = ScenarioRuntimeState.ActiveScenario.scenarioName;
+        }
+        loadedScenarioText.text = "ロードしたシナリオ：" + scenarioName;
+
+        RectTransform column = loadedScenarioText.transform.parent as RectTransform;
+        if (column != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(column);
         }
     }
 

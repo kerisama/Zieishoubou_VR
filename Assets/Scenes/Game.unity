@@ -24394,7 +24394,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &379625045
 Transform:
   m_ObjectHideFlags: 0
@@ -24429,6 +24429,7 @@ Transform:
   - {fileID: 26069540}
   - {fileID: 2068182654}
   - {fileID: 1410553791}
+  - {fileID: 1120117792}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &379900499 stripped
@@ -38471,7 +38472,7 @@ MonoBehaviour:
   m_OverrideVoxelSize: 0
   m_VoxelSize: 0.16666667
   m_MinRegionArea: 2
-  m_NavMeshData: {fileID: 23800000, guid: f9fde687b74853048a889ce42423511e, type: 2}
+  m_NavMeshData: {fileID: 23800000, guid: 9a42b78db04abdf42a500e972b6d4d73, type: 2}
   m_BuildHeightMesh: 0
 --- !u!4 &567478596
 Transform:
@@ -73018,7 +73019,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!65 &1120117789
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -73101,12 +73102,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1120117788}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -114.6, y: 5, z: -38.27}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: -1592.6669, y: 5, z: -10707.503}
   m_LocalScale: {x: 10, y: 1, z: 10}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 379625045}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1120181935 stripped
 GameObject:
@@ -152971,8 +152972,7 @@ SceneRoots:
   - {fileID: 567478596}
   - {fileID: 378320268}
   - {fileID: 23786749}
-  - {fileID: 379625045}
   - {fileID: 1920180333}
   - {fileID: 470891928}
   - {fileID: 1977479758}
-  - {fileID: 1120117792}
+  - {fileID: 379625045}

@@ -27,6 +27,10 @@ public sealed class ScenarioBuildController : MonoBehaviour
 
     const string GameSceneName = "Game";
     const string TitleSceneName = "Title";
+    const float ScenarioUiScale = 1.5f;
+    const float CameraOrbitSensitivity = 0.2f;
+    const float CameraMinimumPitch = 25f;
+    const float CameraMaximumPitch = 90f;
 
     readonly List<ScenarioObjectMarker> placedObjects =
         new List<ScenarioObjectMarker>();
@@ -47,6 +51,19 @@ public sealed class ScenarioBuildController : MonoBehaviour
     float previousTimeScale = 1f;
     float cameraMinimumSize = 8f;
     float cameraMaximumSize = 80f;
+    Vector3 cameraFocusPoint;
+    Vector3 initialCameraFocusPoint;
+    Vector3 initialCameraPosition;
+    Quaternion initialCameraRotation;
+    float cameraOrbitDistance;
+    float initialCameraOrbitDistance;
+    float initialCameraOrthographicSize;
+    float initialCameraFarClipPlane;
+    float cameraPitch = CameraMaximumPitch;
+    float cameraYaw;
+    Vector2 previousCameraPointerPosition;
+    bool hasPreviousCameraPointerPosition;
+    bool hasInitialCameraState;
     bool pausedSimulation;
     bool initialized;
     bool leavingScene;
@@ -184,7 +201,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
 
         if (!IsInsidePlacementBounds(point))
         {
-            SetStatus("店内の範囲内をクリックしてください。\nマウスホイール: 拡大縮小 / WASD・矢印: 移動");
+            SetStatus("店内の範囲内をクリックしてください。\nマウスホイール: 拡大縮小 / 右ドラッグ・WASD・矢印: 移動 / 中ドラッグ: 角度変更 / Home: カメラリセット");
             return;
         }
 
@@ -237,46 +254,55 @@ public sealed class ScenarioBuildController : MonoBehaviour
         }
 
         Transform controlsRoot = scenarioPanel.transform;
-        Transform existingBackdrop = FindDirectOrNested(
+        Transform backdrop = FindDirectOrNested(
             scenarioPanel.transform, "ScenarioBuildToolbarBackdrop");
-        if (existingBackdrop == null)
+        if (backdrop == null)
         {
             GameObject sideBar = CreatePanel(
                 "ScenarioBuildToolbarBackdrop",
                 scenarioPanel.transform,
                 new Color(0.035f, 0.055f, 0.075f, 0.94f));
-            RectTransform sideRect = sideBar.GetComponent<RectTransform>();
-            sideRect.anchorMin = new Vector2(0f, 0f);
-            sideRect.anchorMax = new Vector2(0f, 1f);
-            sideRect.pivot = new Vector2(0f, 0.5f);
-            sideRect.anchoredPosition = Vector2.zero;
-            sideRect.sizeDelta = new Vector2(310f, 0f);
+            backdrop = sideBar.transform;
             sideBar.transform.SetAsFirstSibling();
         }
+        RectTransform sideRect = backdrop as RectTransform;
+        sideRect.anchorMin = new Vector2(0f, 0f);
+        sideRect.anchorMax = new Vector2(0f, 1f);
+        sideRect.pivot = new Vector2(0f, 0.5f);
+        sideRect.anchoredPosition = Vector2.zero;
+        sideRect.sizeDelta = ScaleScenarioUi(new Vector2(310f, 0f));
 
         objectsText = FindText(scenarioPanel.transform, "Objects");
         if (objectsText == null)
         {
             objectsText = CreateText(
-                controlsRoot, "Objects", new Vector2(15f, -16f),
-                new Vector2(280f, 72f), 21f, TextAlignmentOptions.TopLeft);
+                controlsRoot, "Objects", ScaleScenarioUi(new Vector2(15f, -16f)),
+                ScaleScenarioUi(new Vector2(280f, 72f)),
+                ScaleScenarioUi(21f), TextAlignmentOptions.TopLeft);
         }
         textTemplate = objectsText;
-        LayoutRect(objectsText.rectTransform, new Vector2(15f, -16f), new Vector2(280f, 72f));
-        ConfigureToolbarText(objectsText, 21f, 12f);
+        LayoutRect(
+            objectsText.rectTransform,
+            ScaleScenarioUi(new Vector2(15f, -16f)),
+            ScaleScenarioUi(new Vector2(280f, 72f)));
+        ConfigureToolbarText(
+            objectsText, ScaleScenarioUi(21f), ScaleScenarioUi(12f));
 
         installedObjectsText = FindText(scenarioPanel.transform, "InstalledObjects");
         if (installedObjectsText == null)
         {
             installedObjectsText = CreateText(
-                controlsRoot, "InstalledObjects", new Vector2(15f, -94f),
-                new Vector2(280f, 58f), 19f, TextAlignmentOptions.TopLeft);
+                controlsRoot, "InstalledObjects",
+                ScaleScenarioUi(new Vector2(15f, -94f)),
+                ScaleScenarioUi(new Vector2(280f, 58f)),
+                ScaleScenarioUi(19f), TextAlignmentOptions.TopLeft);
         }
         LayoutRect(
             installedObjectsText.rectTransform,
-            new Vector2(15f, -94f),
-            new Vector2(280f, 58f));
-        ConfigureToolbarText(installedObjectsText, 19f, 11f);
+            ScaleScenarioUi(new Vector2(15f, -94f)),
+            ScaleScenarioUi(new Vector2(280f, 58f)));
+        ConfigureToolbarText(
+            installedObjectsText, ScaleScenarioUi(19f), ScaleScenarioUi(11f));
 
         ConnectOrCreateButton(controlsRoot, "Player", "プレイヤー", 15f, -166f,
             () => SetTool(EditTool.PlacePlayer));
@@ -302,12 +328,13 @@ public sealed class ScenarioBuildController : MonoBehaviour
         if (quit == null)
         {
             quit = CreateButton(controlsRoot, "Quit", "終了",
-                new Vector2(15f, -430f), new Vector2(280f, 42f));
+                ScaleScenarioUi(new Vector2(15f, -430f)),
+                ScaleScenarioUi(new Vector2(280f, 42f)));
         }
         LayoutRect(
             quit.transform as RectTransform,
-            new Vector2(15f, -430f),
-            new Vector2(280f, 42f));
+            ScaleScenarioUi(new Vector2(15f, -430f)),
+            ScaleScenarioUi(new Vector2(280f, 42f)));
         SetButtonLabel(quit, "終了");
         SetButtonAction(quit, QuitScenarioBuild);
 
@@ -322,25 +349,36 @@ public sealed class ScenarioBuildController : MonoBehaviour
             propertyPanel = CreatePanel(
                 "ScenarioProperties", parent,
                 new Color(0.035f, 0.055f, 0.075f, 0.94f));
-            RectTransform rect = propertyPanel.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(1f, 1f);
-            rect.anchorMax = new Vector2(1f, 1f);
-            rect.pivot = new Vector2(1f, 1f);
-            rect.anchoredPosition = new Vector2(-18f, -18f);
-            rect.sizeDelta = new Vector2(300f, 230f);
         }
+        RectTransform rect = propertyPanel.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(1f, 1f);
+        rect.anchorMax = new Vector2(1f, 1f);
+        rect.pivot = new Vector2(1f, 1f);
+        rect.anchoredPosition = ScaleScenarioUi(new Vector2(-18f, -18f));
+        rect.sizeDelta = ScaleScenarioUi(new Vector2(300f, 230f));
 
         propertyTitleText = FindText(propertyPanel.transform, "PropertyTitle");
         if (propertyTitleText == null)
         {
             propertyTitleText = CreateText(
-                propertyPanel.transform, "PropertyTitle", new Vector2(14f, -14f),
-                new Vector2(272f, 66f), 21f, TextAlignmentOptions.TopLeft);
+                propertyPanel.transform, "PropertyTitle",
+                ScaleScenarioUi(new Vector2(14f, -14f)),
+                ScaleScenarioUi(new Vector2(272f, 66f)),
+                ScaleScenarioUi(21f), TextAlignmentOptions.TopLeft);
         }
+        LayoutRect(
+            propertyTitleText.rectTransform,
+            ScaleScenarioUi(new Vector2(14f, -14f)),
+            ScaleScenarioUi(new Vector2(272f, 66f)));
+        ConfigureToolbarText(
+            propertyTitleText, ScaleScenarioUi(21f), ScaleScenarioUi(12f));
 
         for (int index = 0; index < propertyButtons.Length; index++)
         {
             string buttonName = "Property" + (index + 1);
+            Vector2 buttonPosition =
+                ScaleScenarioUi(new Vector2(14f, -86f - 46f * index));
+            Vector2 buttonSize = ScaleScenarioUi(new Vector2(272f, 38f));
             propertyButtons[index] = FindButton(propertyPanel.transform, buttonName);
             if (propertyButtons[index] == null)
             {
@@ -348,9 +386,13 @@ public sealed class ScenarioBuildController : MonoBehaviour
                     propertyPanel.transform,
                     buttonName,
                     buttonName,
-                    new Vector2(14f, -86f - 46f * index),
-                    new Vector2(272f, 38f));
+                    buttonPosition,
+                    buttonSize);
             }
+            LayoutRect(
+                propertyButtons[index].transform as RectTransform,
+                buttonPosition,
+                buttonSize);
         }
         propertyPanel.SetActive(false);
     }
@@ -364,16 +406,18 @@ public sealed class ScenarioBuildController : MonoBehaviour
         UnityEngine.Events.UnityAction action)
     {
         Button button = FindButton(scenarioPanel.transform, objectName);
+        Vector2 buttonPosition = ScaleScenarioUi(new Vector2(x, y));
+        Vector2 buttonSize = ScaleScenarioUi(new Vector2(137f, 40f));
         if (button == null)
         {
             button = CreateButton(
                 parent, objectName, label,
-                new Vector2(x, y), new Vector2(137f, 40f));
+                buttonPosition, buttonSize);
         }
         LayoutRect(
             button.transform as RectTransform,
-            new Vector2(x, y),
-            new Vector2(137f, 40f));
+            buttonPosition,
+            buttonSize);
         SetButtonLabel(button, label);
         SetButtonAction(button, action);
     }
@@ -418,6 +462,20 @@ public sealed class ScenarioBuildController : MonoBehaviour
             bounds.center.x,
             Mathf.Max(bounds.max.y + 50f, catalog.GroundPlaneY + 60f),
             bounds.center.z);
+
+        cameraFocusPoint = new Vector3(bounds.center.x, catalog.GroundPlaneY, bounds.center.z);
+        cameraPitch = CameraMaximumPitch;
+        cameraYaw = 0f;
+        cameraOrbitDistance = Vector3.Distance(editCamera.transform.position, cameraFocusPoint);
+
+        initialCameraFocusPoint = cameraFocusPoint;
+        initialCameraPosition = editCamera.transform.position;
+        initialCameraRotation = editCamera.transform.rotation;
+        initialCameraOrbitDistance = cameraOrbitDistance;
+        initialCameraOrthographicSize = editCamera.orthographicSize;
+        initialCameraFarClipPlane = editCamera.farClipPlane;
+        hasInitialCameraState = true;
+        hasPreviousCameraPointerPosition = false;
     }
 
     void UpdateTopDownCamera()
@@ -427,14 +485,44 @@ public sealed class ScenarioBuildController : MonoBehaviour
             return;
         }
 
+        if (WasCameraResetPressed())
+        {
+            ResetCameraToInitialPosition();
+            return;
+        }
+
+        if (TryGetPointerPosition(out Vector2 pointerPosition))
+        {
+            if (hasPreviousCameraPointerPosition)
+            {
+                Vector2 pointerDelta = pointerPosition - previousCameraPointerPosition;
+                if (IsMiddleMouseButtonPressed())
+                {
+                    RotateCamera(pointerDelta);
+                }
+                else if (IsRightMouseButtonPressed())
+                {
+                    PanCamera(pointerDelta);
+                }
+            }
+            previousCameraPointerPosition = pointerPosition;
+            hasPreviousCameraPointerPosition = true;
+        }
+        else
+        {
+            hasPreviousCameraPointerPosition = false;
+        }
+
         Vector2 pan = ReadPanInput();
         if (pan.sqrMagnitude > 1f)
         {
             pan.Normalize();
         }
         float speed = Mathf.Max(8f, editCamera.orthographicSize * 0.8f);
-        Vector3 movement = new Vector3(pan.x, 0f, pan.y) * speed * Time.unscaledDeltaTime;
-        editCamera.transform.position += movement;
+        Vector3 movement =
+            (GetCameraGroundRight() * pan.x + GetCameraGroundUp() * pan.y) *
+            speed * Time.unscaledDeltaTime;
+        cameraFocusPoint += movement;
 
         float scroll = ReadScrollInput();
         if (Mathf.Abs(scroll) > 0.001f)
@@ -446,10 +534,87 @@ public sealed class ScenarioBuildController : MonoBehaviour
         }
 
         Bounds bounds = catalog.PlacementBounds;
-        Vector3 position = editCamera.transform.position;
-        position.x = Mathf.Clamp(position.x, bounds.min.x, bounds.max.x);
-        position.z = Mathf.Clamp(position.z, bounds.min.z, bounds.max.z);
-        editCamera.transform.position = position;
+        cameraFocusPoint.x = Mathf.Clamp(cameraFocusPoint.x, bounds.min.x, bounds.max.x);
+        cameraFocusPoint.z = Mathf.Clamp(cameraFocusPoint.z, bounds.min.z, bounds.max.z);
+        ApplyCameraTransform();
+    }
+
+    void PanCamera(Vector2 pointerDelta)
+    {
+        if (pointerDelta.sqrMagnitude <= Mathf.Epsilon)
+        {
+            return;
+        }
+
+        float worldUnitsPerPixel =
+            editCamera.orthographicSize * 2f / Mathf.Max(1f, editCamera.pixelHeight);
+        Vector3 groundRight = GetCameraGroundRight();
+        Vector3 groundUp = GetCameraGroundUp();
+        Quaternion rotation = Quaternion.Euler(cameraPitch, cameraYaw, 0f);
+        float verticalProjection = Mathf.Max(
+            0.1f,
+            Mathf.Abs(Vector3.Dot(rotation * Vector3.up, groundUp)));
+        cameraFocusPoint -=
+            (groundRight * pointerDelta.x +
+             groundUp * pointerDelta.y / verticalProjection) * worldUnitsPerPixel;
+    }
+
+    void RotateCamera(Vector2 pointerDelta)
+    {
+        cameraYaw += pointerDelta.x * CameraOrbitSensitivity;
+        cameraPitch = Mathf.Clamp(
+            cameraPitch - pointerDelta.y * CameraOrbitSensitivity,
+            CameraMinimumPitch,
+            CameraMaximumPitch);
+    }
+
+    Vector3 GetCameraGroundRight()
+    {
+        Quaternion rotation = Quaternion.Euler(cameraPitch, cameraYaw, 0f);
+        Vector3 right = Vector3.ProjectOnPlane(rotation * Vector3.right, Vector3.up);
+        return right.sqrMagnitude > Mathf.Epsilon ? right.normalized : Vector3.right;
+    }
+
+    Vector3 GetCameraGroundUp()
+    {
+        return Vector3.Cross(GetCameraGroundRight(), Vector3.up).normalized;
+    }
+
+    void ApplyCameraTransform()
+    {
+        Quaternion rotation = Quaternion.Euler(cameraPitch, cameraYaw, 0f);
+        float pitchRadians = cameraPitch * Mathf.Deg2Rad;
+        float downwardProjection = Mathf.Max(0.1f, Mathf.Sin(pitchRadians));
+        float verticalScreenProjection = Mathf.Abs(Mathf.Cos(pitchRadians));
+        float distanceForVisibleGround =
+            (editCamera.orthographicSize * verticalScreenProjection + 10f) /
+            downwardProjection;
+        float effectiveOrbitDistance = Mathf.Max(cameraOrbitDistance, distanceForVisibleGround);
+        editCamera.transform.SetPositionAndRotation(
+            cameraFocusPoint - rotation * Vector3.forward * effectiveOrbitDistance,
+            rotation);
+        editCamera.farClipPlane = Mathf.Max(
+            500f,
+            effectiveOrbitDistance +
+            editCamera.orthographicSize * verticalScreenProjection / downwardProjection +
+            50f);
+    }
+
+    void ResetCameraToInitialPosition()
+    {
+        if (!hasInitialCameraState || editCamera == null)
+        {
+            return;
+        }
+
+        cameraFocusPoint = initialCameraFocusPoint;
+        cameraOrbitDistance = initialCameraOrbitDistance;
+        cameraPitch = CameraMaximumPitch;
+        cameraYaw = 0f;
+        editCamera.orthographicSize = initialCameraOrthographicSize;
+        editCamera.farClipPlane = initialCameraFarClipPlane;
+        editCamera.transform.SetPositionAndRotation(initialCameraPosition, initialCameraRotation);
+        hasPreviousCameraPointerPosition = false;
     }
 
     void PlaceObject(ScenarioObjectKind kind, Vector3 groundPoint)
@@ -1217,7 +1382,8 @@ public sealed class ScenarioBuildController : MonoBehaviour
             image.color = new Color(0.15f, 0.28f, 0.38f, 1f);
             button = buttonObject.AddComponent<Button>();
             TMP_Text labelText = CreateText(
-                buttonObject.transform, "Text", Vector2.zero, size, 18f,
+                buttonObject.transform, "Text", Vector2.zero, size,
+                ScaleScenarioUi(18f),
                 TextAlignmentOptions.Center);
             Stretch(labelText.rectTransform);
         }
@@ -1301,6 +1467,16 @@ public sealed class ScenarioBuildController : MonoBehaviour
         rect.localRotation = Quaternion.identity;
     }
 
+    static Vector2 ScaleScenarioUi(Vector2 value)
+    {
+        return value * ScenarioUiScale;
+    }
+
+    static float ScaleScenarioUi(float value)
+    {
+        return value * ScenarioUiScale;
+    }
+
     static void SetButtonAction(Button button, UnityEngine.Events.UnityAction action)
     {
         button.onClick.RemoveAllListeners();
@@ -1314,8 +1490,8 @@ public sealed class ScenarioBuildController : MonoBehaviour
         {
             text.text = label;
             text.enableAutoSizing = true;
-            text.fontSizeMax = 21f;
-            text.fontSizeMin = 12f;
+            text.fontSizeMax = ScaleScenarioUi(21f);
+            text.fontSizeMin = ScaleScenarioUi(12f);
         }
     }
 
@@ -1443,6 +1619,51 @@ public sealed class ScenarioBuildController : MonoBehaviour
         return true;
 #else
         position = default;
+        return false;
+#endif
+    }
+
+    static bool IsRightMouseButtonPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Mouse.current != null)
+        {
+            return Mouse.current.rightButton.isPressed;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetMouseButton(1);
+#else
+        return false;
+#endif
+    }
+
+    static bool IsMiddleMouseButtonPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Mouse.current != null)
+        {
+            return Mouse.current.middleButton.isPressed;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetMouseButton(2);
+#else
+        return false;
+#endif
+    }
+
+    static bool WasCameraResetPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null && Keyboard.current.homeKey.wasPressedThisFrame)
+        {
+            return true;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.Home);
+#else
         return false;
 #endif
     }
