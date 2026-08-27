@@ -16,7 +16,7 @@ public sealed class PhoneInteractor : MonoBehaviour
     void Start()
     {
         interactionCamera = Camera.main;
-        keypadController = FindFirstObjectByType<KeypadController>();
+        keypadController = KeypadController.EnsureForScene(gameObject.scene);
     }
 
     void Update()
@@ -33,7 +33,7 @@ public sealed class PhoneInteractor : MonoBehaviour
 
         if (keypadController == null)
         {
-            keypadController = FindFirstObjectByType<KeypadController>();
+            keypadController = KeypadController.EnsureForScene(gameObject.scene);
         }
 
         if (keypadController != null)
@@ -55,13 +55,39 @@ public sealed class PhoneInteractor : MonoBehaviour
         }
 
         Ray ray = interactionCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-        if (!Physics.Raycast(ray, out RaycastHit hit, interactionRange,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        RaycastHit[] hits = Physics.RaycastAll(
+            ray,
+            interactionRange,
+            Physics.DefaultRaycastLayers,
+            QueryTriggerInteraction.Ignore);
+        System.Array.Sort(hits, CompareRaycastHitDistance);
+
+        Transform cameraRoot = interactionCamera.transform.root;
+        foreach (RaycastHit hit in hits)
         {
-            return false;
+            if (hit.collider == null)
+            {
+                continue;
+            }
+
+            Transform hitTransform = hit.collider.transform;
+            if (hitTransform == cameraRoot || hitTransform.IsChildOf(cameraRoot))
+            {
+                // The camera can start inside the player's own colliders.
+                continue;
+            }
+
+            PhoneInteractor hitPhone =
+                hitTransform.GetComponentInParent<PhoneInteractor>(true);
+            return hitPhone == this;
         }
 
-        return hit.collider.transform == transform || hit.collider.transform.IsChildOf(transform);
+        return false;
+    }
+
+    static int CompareRaycastHitDistance(RaycastHit left, RaycastHit right)
+    {
+        return left.distance.CompareTo(right.distance);
     }
 
     static bool WasLeftClickPressed()

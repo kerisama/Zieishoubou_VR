@@ -137,7 +137,6 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     // 属性フラグ（ApplyTypeAttributes で設定）
     bool isRubbernecker;
     bool isNormalcyBias;
-    bool isDisabled;
 
     // Follow
     Transform leader;
@@ -613,7 +612,6 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
 
             case CustomerType.Disabled:
                 // 耳が聞こえない → 声掛け反応範囲を縮小
-                isDisabled        = true;
                 senseRadius      *= disabledSenseMultiplier;
                 leaderSenseRadius *= disabledSenseMultiplier;
                 // 階段が使えない → NavMeshエリアマスクを制限

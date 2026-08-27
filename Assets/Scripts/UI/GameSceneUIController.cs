@@ -855,7 +855,7 @@ public sealed class GameSceneUIController : MonoBehaviour
                 }
                 if (activeFireCount > 0)
                 {
-                    return "ToDo（通報・報告）：火災を発見し、放送・受信機から場所を確認して消防へ通報してください。";
+                    return "ToDo（通報・報告）：電話機に照準を合わせて左クリック、またはRキーで119番通報してください。";
                 }
 
                 return fireExtinguished
@@ -1138,6 +1138,48 @@ public sealed class GameSceneUIController : MonoBehaviour
             ElapsedSeconds = elapsedSeconds,
             PlayerEvacuated = true
         };
+    }
+
+    static bool WasEscapePressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        {
+            return true;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.Escape);
+#else
+        return false;
+#endif
+    }
+
+    static void Stretch(RectTransform rect)
+    {
+        if (rect == null)
+        {
+            return;
+        }
+
+        LayoutAnchoredRect(rect, Vector2.zero, Vector2.one);
+    }
+
+    static void LayoutAnchoredRect(
+        RectTransform rect,
+        Vector2 anchorMin,
+        Vector2 anchorMax)
+    {
+        if (rect == null)
+        {
+            return;
+        }
+
+        rect.anchorMin = anchorMin;
+        rect.anchorMax = anchorMax;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        rect.localScale = Vector3.one;
     }
 
     static TMP_Text FindText(Transform root, string objectName)

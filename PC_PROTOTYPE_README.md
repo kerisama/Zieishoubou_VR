@@ -7,7 +7,7 @@ MVP設計書 v2.1 のシングルプレイ（Phase 1）を、Unity上で一連�
 ## 起動
 
 - ビルド済み版：`Builds/VRTrainingMVP_Windows/VRTrainingMVP.exe`
-- Unity Editor：`Assets/Scenes/VRTrainingMVP.unity` を開いて Play
+- Unity Editor：`Assets/Scenes/SampleScene/VRTrainingMVP.unity` を開いて Play
 
 ## 操作
 

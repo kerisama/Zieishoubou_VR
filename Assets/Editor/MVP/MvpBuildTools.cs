@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
@@ -10,7 +11,8 @@ namespace VRTraining.MVP.Editor
 {
     public static class MvpBuildTools
     {
-        public const string ScenePath = "Assets/Scenes/VRTrainingMVP.unity";
+        public const string ScenePath =
+            "Assets/Scenes/SampleScene/VRTrainingMVP.unity";
         public const string ScoreCriteriaPath =
             "Assets/Resources/ScoreCriteria/S01ScoreCriteria.asset";
 
@@ -24,7 +26,11 @@ namespace VRTraining.MVP.Editor
         public static void CreatePrototypeScene()
         {
             EnsureScoreCriteriaAsset();
-            Directory.CreateDirectory("Assets/Scenes");
+            string sceneDirectory = Path.GetDirectoryName(ScenePath);
+            if (!string.IsNullOrEmpty(sceneDirectory))
+            {
+                Directory.CreateDirectory(sceneDirectory);
+            }
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var root = new GameObject("VRTrainingMVP");
             root.AddComponent<TrainingPrototypeController>();
@@ -34,10 +40,29 @@ namespace VRTraining.MVP.Editor
                 throw new InvalidOperationException("Failed to save prototype scene: " + ScenePath);
             }
 
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            EnsureSceneInBuildSettings(ScenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("Created PC prototype scene: " + ScenePath);
+        }
+
+        static void EnsureSceneInBuildSettings(string scenePath)
+        {
+            var scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
+            for (int i = 0; i < scenes.Count; i++)
+            {
+                if (!string.Equals(scenes[i].path, scenePath, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                scenes[i] = new EditorBuildSettingsScene(scenePath, true);
+                EditorBuildSettings.scenes = scenes.ToArray();
+                return;
+            }
+
+            scenes.Add(new EditorBuildSettingsScene(scenePath, true));
+            EditorBuildSettings.scenes = scenes.ToArray();
         }
 
         static void EnsureScoreCriteriaAsset()

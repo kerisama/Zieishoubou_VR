@@ -1,6 +1,7 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
@@ -12,6 +13,7 @@ using UnityEngine.InputSystem;
 /// </summary>
 public sealed class KeypadController : MonoBehaviour
 {
+    const string GameSceneName = "Game";
     const string EmergencyNumber = "119";
 
     [SerializeField] float subtitleDuration = 2.5f;
@@ -30,33 +32,87 @@ public sealed class KeypadController : MonoBehaviour
     Component callerSubtitle;
     bool awaitingEmergencyType;
     Coroutine callSequence;
+    bool uiInitialized;
+    bool dialogueUiInitialized;
+    bool missingKeypadWarningLogged;
+    bool missingDialogueWarningLogged;
+    bool openRequested;
 
     static bool IsReconMode =>
         TitleSceneController.SelectedGameMode == TitleSceneController.GameMode.Recon;
 
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    static void CreateController()
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetSceneHook()
     {
-        if (FindFirstObjectByType<KeypadController>() != null)
+        SceneManager.sceneLoaded -= EnsureControllerForLoadedScene;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void RegisterSceneHook()
+    {
+        SceneManager.sceneLoaded -= EnsureControllerForLoadedScene;
+        SceneManager.sceneLoaded += EnsureControllerForLoadedScene;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void EnsureControllerForInitialScene()
+    {
+        EnsureForScene(SceneManager.GetActiveScene());
+    }
+
+    static void EnsureControllerForLoadedScene(Scene scene, LoadSceneMode loadMode)
+    {
+        EnsureForScene(scene);
+    }
+
+    public static KeypadController EnsureForScene(Scene scene)
+    {
+        if (!scene.IsValid() || !scene.isLoaded || scene.name != GameSceneName)
         {
-            return;
+            return null;
         }
 
-        new GameObject(nameof(KeypadController)).AddComponent<KeypadController>();
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            KeypadController existing = root.GetComponentInChildren<KeypadController>(true);
+            if (existing != null)
+            {
+                return existing;
+            }
+        }
+
+        GameObject host = new GameObject(nameof(KeypadController));
+        SceneManager.MoveGameObjectToScene(host, scene);
+        return host.AddComponent<KeypadController>();
     }
 
     void Start()
     {
+        EnsureUiInitialized();
+    }
+
+    bool EnsureUiInitialized()
+    {
+        if (uiInitialized && keypadPanel != null)
+        {
+            return true;
+        }
+
+        uiInitialized = false;
         if (!FindAndConnectUi())
         {
-            Debug.LogError("KeypadController: Canvas内にKeypadPanelが見つかりません。");
-            enabled = false;
-            return;
+            if (!missingKeypadWarningLogged)
+            {
+                Debug.LogWarning(
+                    "KeypadController: KeypadPanelの読込を待っています。" +
+                    "シーン復元後に自動で再接続します。");
+                missingKeypadWarningLogged = true;
+            }
+            return false;
         }
 
         mouseLook = FindFirstObjectByType<MouseLook>();
         keypadPanel.SetActive(false);
-        FindAndConnectDialogueUi();
 
         // InputDisplay's background is white in the scene, so keep its text visible.
         if (inputDisplay is Graphic displayGraphic)
@@ -64,41 +120,99 @@ public sealed class KeypadController : MonoBehaviour
             displayGraphic.color = Color.black;
         }
 
+        uiInitialized = true;
         UpdateDisplay();
+        EnsureDialogueUiInitialized();
+        return true;
     }
 
-    void FindAndConnectDialogueUi()
+    bool EnsureDialogueUiInitialized()
+    {
+        if (dialogueUiInitialized && dialogueRoot != null &&
+            firefighterSubtitle != null && callerSubtitle != null)
+        {
+            return true;
+        }
+
+        dialogueUiInitialized = false;
+        if (!FindAndConnectDialogueUi())
+        {
+            if (!missingDialogueWarningLogged)
+            {
+                Debug.LogWarning(
+                    "KeypadController: 通報会話UIの読込を待っています。" +
+                    "利用可能になり次第、自動で再接続します。");
+                missingDialogueWarningLogged = true;
+            }
+            return false;
+        }
+
+        dialogueUiInitialized = true;
+        return true;
+    }
+
+    bool FindAndConnectDialogueUi()
     {
         Transform dialogueTransform = FindSceneTransform("DialogueRoot");
         Transform firefighterTransform = FindSceneTransform("FirefighterSubtitle");
         Transform callerTransform = FindSceneTransform("CallerSubtitle");
         Transform buttonsTransform = FindSceneTransform("EmergencyTypeButtons");
+        Transform fireButtonTransform = FindSceneTransform("ButtonFire");
+        Transform ambulanceButtonTransform = FindSceneTransform("ButtonAmbulance");
 
-        dialogueRoot = dialogueTransform != null ? dialogueTransform.gameObject : null;
-        emergencyTypeButtons = buttonsTransform != null ? buttonsTransform.gameObject : null;
-        firefighterSubtitle = FindTextComponent(firefighterTransform);
-        callerSubtitle = FindTextComponent(callerTransform);
+        Component foundFirefighterSubtitle = FindTextComponent(firefighterTransform);
+        Component foundCallerSubtitle = FindTextComponent(callerTransform);
+        Button fireButton = fireButtonTransform != null
+            ? fireButtonTransform.GetComponent<Button>()
+            : null;
+        Button ambulanceButton = ambulanceButtonTransform != null
+            ? ambulanceButtonTransform.GetComponent<Button>()
+            : null;
 
-        ConnectSceneButton("ButtonFire", SelectFire);
-        ConnectSceneButton("ButtonAmbulance", SelectAmbulance);
-
-        if (dialogueRoot != null)
+        if (dialogueTransform == null || buttonsTransform == null ||
+            foundFirefighterSubtitle == null || foundCallerSubtitle == null ||
+            fireButton == null || ambulanceButton == null)
         {
-            dialogueRoot.SetActive(false);
+            return false;
         }
+
+        dialogueRoot = dialogueTransform.gameObject;
+        emergencyTypeButtons = buttonsTransform.gameObject;
+        firefighterSubtitle = foundFirefighterSubtitle;
+        callerSubtitle = foundCallerSubtitle;
+
+        fireButton.onClick.AddListener(SelectFire);
+        ambulanceButton.onClick.AddListener(SelectAmbulance);
+
+        dialogueRoot.SetActive(false);
+        return true;
     }
 
     void Update()
     {
         if (IsReconMode)
         {
-            HideReportingUiForRecon();
+            openRequested = false;
+            if (EnsureUiInitialized())
+            {
+                HideReportingUiForRecon();
+            }
             return;
         }
 
-        if (!IsCallActive && WasRKeyPressed() && keypadPanel != null && !keypadPanel.activeSelf)
+        if (!IsCallActive && !IsOpen && WasRKeyPressed())
         {
             Open();
+        }
+
+        if (!EnsureUiInitialized())
+        {
+            return;
+        }
+
+        if (openRequested)
+        {
+            OpenWhenReady();
         }
     }
 
@@ -162,15 +276,34 @@ public sealed class KeypadController : MonoBehaviour
     {
         if (IsReconMode)
         {
+            openRequested = false;
             HideReportingUiForRecon();
             return;
         }
 
-        if (IsCallActive)
+        openRequested = true;
+        OpenWhenReady();
+    }
+
+    void OpenWhenReady()
+    {
+        if (!openRequested || IsCallActive)
         {
             return;
         }
 
+        if (IsOpen)
+        {
+            openRequested = false;
+            return;
+        }
+
+        if (!EnsureUiInitialized())
+        {
+            return;
+        }
+
+        openRequested = false;
         enteredNumber = string.Empty;
         UpdateDisplay();
         keypadPanel.SetActive(true);
@@ -204,7 +337,11 @@ public sealed class KeypadController : MonoBehaviour
 
     public void Close()
     {
-        keypadPanel.SetActive(false);
+        openRequested = false;
+        if (keypadPanel != null)
+        {
+            keypadPanel.SetActive(false);
+        }
         Cursor.visible = false;
         Cursor.lockState = CursorLockMode.Locked;
 
@@ -239,16 +376,15 @@ public sealed class KeypadController : MonoBehaviour
             return;
         }
 
-        keypadPanel.SetActive(false);
-        enteredNumber = string.Empty;
-        UpdateDisplay();
-
-        if (dialogueRoot == null || firefighterSubtitle == null || callerSubtitle == null)
+        if (!EnsureUiInitialized() || !EnsureDialogueUiInitialized())
         {
-            Debug.LogError("KeypadController: 通報会話用のUIが見つかりません。");
             Close();
             return;
         }
+
+        keypadPanel.SetActive(false);
+        enteredNumber = string.Empty;
+        UpdateDisplay();
 
         dialogueRoot.SetActive(true);
         SetSubtitle(firefighterSubtitle, "こちら消防署です。\n火事ですか？救急ですか？");
@@ -331,20 +467,6 @@ public sealed class KeypadController : MonoBehaviour
         Close();
     }
 
-    void ConnectSceneButton(string objectName, UnityAction action)
-    {
-        Transform buttonTransform = FindSceneTransform(objectName);
-        Button button = buttonTransform != null ? buttonTransform.GetComponent<Button>() : null;
-        if (button != null)
-        {
-            button.onClick.AddListener(action);
-        }
-        else
-        {
-            Debug.LogWarning("KeypadController: " + objectName + " が見つかりません。");
-        }
-    }
-
     static Component FindTextComponent(Transform target)
     {
         if (target == null)
@@ -424,11 +546,44 @@ public sealed class KeypadController : MonoBehaviour
 
     static Transform FindSceneTransform(string objectName)
     {
-        foreach (Transform candidate in Resources.FindObjectsOfTypeAll<Transform>())
+        Scene activeScene = SceneManager.GetActiveScene();
+        Transform match = FindSceneTransform(activeScene, objectName);
+        if (match != null)
         {
-            if (candidate.name == objectName && candidate.gameObject.scene.IsValid())
+            return match;
+        }
+
+        for (int sceneIndex = 0; sceneIndex < SceneManager.sceneCount; sceneIndex++)
+        {
+            Scene scene = SceneManager.GetSceneAt(sceneIndex);
+            if (scene == activeScene)
             {
-                return candidate;
+                continue;
+            }
+
+            match = FindSceneTransform(scene, objectName);
+            if (match != null)
+            {
+                return match;
+            }
+        }
+
+        return null;
+    }
+
+    static Transform FindSceneTransform(Scene scene, string objectName)
+    {
+        if (!scene.IsValid() || !scene.isLoaded)
+        {
+            return null;
+        }
+
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            Transform match = FindChild(root.transform, objectName);
+            if (match != null)
+            {
+                return match;
             }
         }
 

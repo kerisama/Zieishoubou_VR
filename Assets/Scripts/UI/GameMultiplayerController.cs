@@ -1133,25 +1133,39 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
         fires.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
 
+        var cachedExtinguisherObjects = new HashSet<GameObject>();
         Transform[] sceneTransforms = FindObjectsByType<Transform>(
-            FindObjectsInactive.Include,
+            FindObjectsInactive.Exclude,
             FindObjectsSortMode.None);
         for (int i = 0; i < sceneTransforms.Length; i++)
         {
             Transform candidate = sceneTransforms[i];
-            if (candidate.gameObject.scene != gameObject.scene ||
-                candidate.name.IndexOf("fire_extinguisher", StringComparison.OrdinalIgnoreCase) < 0)
+            if (candidate.gameObject.scene != gameObject.scene)
             {
                 continue;
             }
 
-            string id = GetStableId(candidate);
+            GameObject extinguisherObject =
+                PlayerExtinguisherController.ResolveExtinguisherRoot(candidate);
+            if (extinguisherObject == null ||
+                extinguisherObject.scene != gameObject.scene ||
+                extinguisherObject.GetComponentInParent<Canvas>(true) != null ||
+                (localPlayer != null &&
+                 (extinguisherObject.transform == localPlayer ||
+                  extinguisherObject.transform.IsChildOf(localPlayer))) ||
+                !cachedExtinguisherObjects.Add(extinguisherObject))
+            {
+                continue;
+            }
+
+            Transform extinguisherTransform = extinguisherObject.transform;
+            string id = GetStableId(extinguisherTransform);
             var item = new ExtinguisherEntity
             {
                 Id = id,
-                Object = candidate.gameObject,
-                Transform = candidate,
-                OriginalParent = candidate.parent
+                Object = extinguisherObject,
+                Transform = extinguisherTransform,
+                OriginalParent = extinguisherTransform.parent
             };
             extinguishers.Add(item);
             extinguishersById[id] = item;

@@ -146,17 +146,43 @@ public class PlayerExtinguisherController : MonoBehaviour
         }
 
         Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        RaycastHit[] hits = Physics.RaycastAll(
+            aimRay,
+            pickupRange,
+            pickupLayers,
+            QueryTriggerInteraction.Ignore);
+        System.Array.Sort(hits, CompareRaycastHitDistance);
 
-        if (Physics.Raycast(aimRay, out RaycastHit hit, pickupRange, pickupLayers, QueryTriggerInteraction.Ignore))
+        foreach (RaycastHit hit in hits)
         {
-            GameObject hitRoot = GetExtinguisherRoot(hit.collider.transform);
+            if (hit.collider == null)
+            {
+                continue;
+            }
+
+            Transform hitTransform = hit.collider.transform;
+            if (hitTransform == transform || hitTransform.IsChildOf(transform))
+            {
+                // The camera can start inside the player's own colliders.
+                continue;
+            }
+
+            GameObject hitRoot = GetExtinguisherRoot(hitTransform);
             if (hitRoot != null)
             {
                 return hitRoot;
             }
+
+            // Do not allow picking an extinguisher through a wall or another object.
+            break;
         }
 
         return null;
+    }
+
+    static int CompareRaycastHitDistance(RaycastHit left, RaycastHit right)
+    {
+        return left.distance.CompareTo(right.distance);
     }
 
     void AddMissingExtinguisherColliders()
@@ -191,11 +217,63 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     GameObject GetExtinguisherRoot(Transform target)
     {
+        return ResolveExtinguisherRoot(target, extinguisherNameKeyword);
+    }
+
+    /// <summary>
+    /// Resolves both the original scene extinguisher and scenario-created copies.
+    /// Scenario copies are renamed, so their marker/tag is the authoritative identity.
+    /// </summary>
+    public static GameObject ResolveExtinguisherRoot(
+        Transform target,
+        string preferredNameKeyword = "fire_extinguisher")
+    {
+        if (target == null)
+        {
+            return null;
+        }
+
+        ScenarioObjectMarker marker = target.GetComponentInParent<ScenarioObjectMarker>(true);
+        if (marker != null && marker.Record != null &&
+            marker.Record.kind == ScenarioObjectKind.Extinguisher)
+        {
+            return marker.gameObject;
+        }
+
         Transform current = target;
 
         while (current != null)
         {
-            if (current.name.ToLowerInvariant().Contains(extinguisherNameKeyword.ToLowerInvariant()))
+            try
+            {
+                if (current.CompareTag("Extinguisher"))
+                {
+                    return current.gameObject;
+                }
+            }
+            catch (UnityException)
+            {
+                // Older scenes may not define the optional Extinguisher tag.
+            }
+
+            current = current.parent;
+        }
+
+        current = target;
+
+        while (current != null)
+        {
+            string objectName = current.name;
+            bool preferredNameMatches =
+                !string.IsNullOrWhiteSpace(preferredNameKeyword) &&
+                objectName.IndexOf(
+                    preferredNameKeyword,
+                    System.StringComparison.OrdinalIgnoreCase) >= 0;
+            bool conventionalNameMatches =
+                objectName.Equals("Extinguisher", System.StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains("消火器");
+
+            if (preferredNameMatches || conventionalNameMatches)
             {
                 return current.gameObject;
             }

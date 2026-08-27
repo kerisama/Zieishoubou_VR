@@ -1,5 +1,6 @@
 using System.IO;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace VRTraining.MVP.Tests
@@ -259,6 +260,29 @@ namespace VRTraining.MVP.Tests
             Assert.That(
                 OfficialTrainingEvaluator.CalculateResponseTimeScore(elapsedSeconds),
                 Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void BuildSettings_StartAtTitleAndContainEveryRuntimeScene()
+        {
+            string[] expectedPaths =
+            {
+                "Assets/Scenes/Title.unity",
+                "Assets/Scenes/Game.unity",
+                "Assets/Scenes/SampleScene/VRTrainingMVP.unity"
+            };
+            EditorBuildSettingsScene[] scenes = EditorBuildSettings.scenes;
+
+            Assert.That(scenes, Has.Length.EqualTo(expectedPaths.Length));
+            for (int i = 0; i < expectedPaths.Length; i++)
+            {
+                Assert.That(scenes[i].enabled, Is.True,
+                    expectedPaths[i] + " must be enabled");
+                Assert.That(scenes[i].path, Is.EqualTo(expectedPaths[i]));
+                Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(expectedPaths[i]),
+                    Is.Not.Null,
+                    expectedPaths[i] + " must resolve to a scene asset");
+            }
         }
 
         static TrainingSessionState NewState(TrainingRole playerRole)
