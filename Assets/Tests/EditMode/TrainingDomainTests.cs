@@ -144,6 +144,123 @@ namespace VRTraining.MVP.Tests
             Assert.That(firstScore.ResponseTime, Is.Not.EqualTo(secondScore.ResponseTime));
         }
 
+        [Test]
+        public void OfficialTraining_UnmeasuredCriteriaAreExcludedFromScore()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter,
+                ElapsedSeconds = 120f,
+                FireFailure = false,
+                FireWarningGiven = true,
+                Call119Completed = true,
+                AlarmLocationChecked = null,
+                FireLocationShared = null,
+                FailureBroadcastMade = null,
+                PlayerEvacuated = true
+            };
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+            OfficialScoreSection procedure = result.GetSection(
+                OfficialScoreDimension.Procedure);
+            OfficialScoreSection coordination = result.GetSection(
+                OfficialScoreDimension.Coordination);
+
+            Assert.That(procedure.Score, Is.EqualTo(100f));
+            Assert.That(procedure.MeasuredCount, Is.EqualTo(3));
+            Assert.That(coordination.IsScored, Is.False);
+            Assert.That(coordination.Criteria[2].State,
+                Is.EqualTo(OfficialCriterionState.NotApplicable));
+            Assert.That(result.Overall, Is.EqualTo(100f));
+        }
+
+        [Test]
+        public void OfficialTraining_BroadcastOrReceiverConfirmsFireLocation()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter,
+                ElapsedSeconds = 120f,
+                AlarmLocationChecked = true
+            };
+
+            OfficialScoreSection coordination = OfficialTrainingEvaluator
+                .Evaluate(observation)
+                .GetSection(OfficialScoreDimension.Coordination);
+
+            Assert.That(coordination.Criteria[0].Label,
+                Is.EqualTo("放送・受信機から火災場所を確認する"));
+            Assert.That(coordination.Criteria[0].State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+        }
+
+        [Test]
+        public void OfficialTraining_FireDiscoveryIsScoredSeparatelyFromLocation()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter,
+                ElapsedSeconds = 120f,
+                Call119Completed = true,
+                AlarmLocationChecked = false
+            };
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+            OfficialScoreSection procedure = result.GetSection(
+                OfficialScoreDimension.Procedure);
+            OfficialScoreSection coordination = result.GetSection(
+                OfficialScoreDimension.Coordination);
+
+            Assert.That(procedure.Criteria[0].Label, Is.EqualTo("火災を発見する"));
+            Assert.That(procedure.Criteria[0].State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+            Assert.That(coordination.Criteria[0].State,
+                Is.EqualTo(OfficialCriterionState.Missed));
+        }
+
+        [Test]
+        public void OfficialTraining_UnsafeExtinguishingCapsOverallAt59()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Firefighter,
+                ElapsedSeconds = 100f,
+                FireFailure = true,
+                ExtinguisherPickedUp = true,
+                SafeExtinguishingPosition = false,
+                FireSpreadAssessed = false,
+                EscapeRouteSecured = false,
+                ExtinguisherDischarged = true,
+                ExtinguishingOutcomeConfirmed = false,
+                FirefighterInstructionReceived = true,
+                InitialExtinguishingPerformed = true,
+                NoUnsafeExtinguishing = false,
+                PlayerEvacuated = true
+            };
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+
+            Assert.That(result.SafetyGateApplied, Is.True);
+            Assert.That(result.GetSection(OfficialScoreDimension.Safety).Score,
+                Is.LessThan(60f));
+            Assert.That(result.Overall,
+                Is.LessThanOrEqualTo(OfficialTrainingEvaluator.SafetyGateOverallCap));
+        }
+
+        [TestCase(180f, 100f)]
+        [TestCase(240f, 88f)]
+        [TestCase(300f, 75f)]
+        [TestCase(420f, 60f)]
+        [TestCase(421f, 40f)]
+        public void OfficialTraining_ResponseTimeUsesSimulationThresholds(
+            float elapsedSeconds,
+            float expected)
+        {
+            Assert.That(
+                OfficialTrainingEvaluator.CalculateResponseTimeScore(elapsedSeconds),
+                Is.EqualTo(expected));
+        }
+
         static TrainingSessionState NewState(TrainingRole playerRole)
         {
             return new TrainingSessionState

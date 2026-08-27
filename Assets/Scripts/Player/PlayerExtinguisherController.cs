@@ -135,6 +135,7 @@ public class PlayerExtinguisherController : MonoBehaviour
 
         SetHeldCollidersEnabled(false);
         dischargeRemaining = dischargeDuration;
+        OfficialTrainingSessionTracker.TryRecordExtinguisherPickup(transform);
     }
 
     GameObject FindAimedExtinguisher()
@@ -216,6 +217,7 @@ public class PlayerExtinguisherController : MonoBehaviour
             return;
         }
         dischargeRemaining = Mathf.Max(0f, dischargeRemaining - Time.deltaTime);
+        OfficialTrainingSessionTracker.TryRecordExtinguisherDischarge(transform);
 
         Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
         Vector3 effectEndPoint = aimRay.origin + aimRay.direction * sprayEffectRange;
@@ -229,6 +231,7 @@ public class PlayerExtinguisherController : MonoBehaviour
                 FireExtinguishable nearbyFire = FindNearestFire(hit.point, extinguishHitRadius * 2f);
                 if (nearbyFire != null)
                 {
+                    OfficialTrainingSessionTracker.TryRecordFireTarget(transform, nearbyFire);
                     if (!GameMultiplayerController.TrySubmitExtinguisherHit(
                             nearbyFire,
                             hit.point,
@@ -250,6 +253,7 @@ public class PlayerExtinguisherController : MonoBehaviour
 
         if (fire != null)
         {
+            OfficialTrainingSessionTracker.TryRecordFireTarget(transform, fire);
             if (!GameMultiplayerController.TrySubmitExtinguisherHit(
                     fire,
                     hitPoint,

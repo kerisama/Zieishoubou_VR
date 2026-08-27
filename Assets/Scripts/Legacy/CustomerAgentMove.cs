@@ -1461,6 +1461,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     void OnTriggerEnter(Collider other)
     {
         if (!other.CompareTag("Exit")) return;
+        OfficialTrainingSessionTracker.TryRecordCustomerEvacuated(this);
         Debug.Log($"{gameObject.name}は避難しました");
         Destroy(gameObject);
     }

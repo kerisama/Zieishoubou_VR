@@ -1,18 +1,22 @@
 using System.Collections.Generic;
+using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using VRTraining.MVP;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// Gameシーンに配置済みのUIforRecon／UIforPracticeを制御する。
-/// UIオブジェクトは生成せず、既存階層を名前で接続する。
+/// 既存階層を名前で接続し、リザルトの詳細スクロール領域だけを実行時に構築する。
 /// </summary>
 public sealed class GameSceneUIController : MonoBehaviour
 {
     const string GameSceneName = "Game";
     const string DefaultTitleSceneName = "Title";
-    const string PlaceholderScore = "hogehoge";
 
     [SerializeField] string titleSceneName = DefaultTitleSceneName;
     [SerializeField, Min(0.1f)] float exitArrivalDistance = 2.5f;
@@ -22,18 +26,22 @@ public sealed class GameSceneUIController : MonoBehaviour
     public GameObject UIforRecon => reconPanel;
     public GameObject UIforResult => resultPanel;
     public GameObject UIforScenarioBuild => scenarioBuildPanel;
+    public GameObject UIforReconPause => reconPausePanel;
     public TMP_Text Situation => situationText;
     public TMP_Text ToDo => toDoText;
     public TMP_Text TimeDisplay => timeDisplayText;
     public bool IsReconMode => currentMode == TitleSceneController.GameMode.Recon;
+    public bool IsReconPaused => pausedByReconMenu;
 
     readonly List<Transform> exits = new List<Transform>();
+    readonly List<Behaviour> reconPausedPlayerControls = new List<Behaviour>();
     readonly TMP_Text[] resultScoreTexts = new TMP_Text[4];
 
     GameObject practicePanel;
     GameObject reconPanel;
     GameObject resultPanel;
     GameObject scenarioBuildPanel;
+    GameObject reconPausePanel;
     GameObject keypadPanel;
     GameObject dialogueRoot;
     TMP_Text situationText;
@@ -41,16 +49,22 @@ public sealed class GameSceneUIController : MonoBehaviour
     TMP_Text timeDisplayText;
     TMP_Text resultTitleText;
     Button titleButton;
+    Button reconContinueButton;
+    Button reconAbortButton;
+    RectTransform resultDetailsContent;
     Transform player;
+    OfficialTrainingSessionTracker trainingTracker;
     TitleSceneController.GameMode currentMode;
     float trainingStartedAt;
     float nextStatusRefreshAt;
     float nextExitSearchAt;
     float timeScaleBeforeResult = 1f;
+    float timeScaleBeforeReconPause = 1f;
     int lastDisplayedSecond = -1;
     bool observedFire;
     bool resultDisplayed;
     bool pausedByResult;
+    bool pausedByReconMenu;
     bool returningToTitle;
     bool warnedMissingExit;
     bool initialized;
@@ -195,11 +209,18 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
+        ConfigureResultLayout();
+
         Canvas canvas = practicePanel.GetComponentInParent<Canvas>(true);
         if (canvas != null)
         {
             // 保存時にゼロになっているCanvasスケールを表示可能な値へ戻す。
             canvas.transform.localScale = Vector3.one;
+
+            if (currentMode == TitleSceneController.GameMode.Recon)
+            {
+                ConfigureReconPauseMenu(canvas);
+            }
         }
 
         if (currentMode == TitleSceneController.GameMode.None)
@@ -225,6 +246,15 @@ public sealed class GameSceneUIController : MonoBehaviour
         }
 
         trainingStartedAt = Time.unscaledTime;
+        if (currentMode == TitleSceneController.GameMode.Practice)
+        {
+            trainingTracker = GetComponent<OfficialTrainingSessionTracker>();
+            if (trainingTracker == null)
+            {
+                trainingTracker = gameObject.AddComponent<OfficialTrainingSessionTracker>();
+            }
+            trainingTracker.Initialize(gameObject.scene, player);
+        }
         nextStatusRefreshAt = trainingStartedAt + statusRefreshInterval;
         nextExitSearchAt = trainingStartedAt + 1f;
         initialized = true;
@@ -253,6 +283,25 @@ public sealed class GameSceneUIController : MonoBehaviour
 
         if (currentMode == TitleSceneController.GameMode.Recon)
         {
+            if (WasEscapePressed())
+            {
+                if (pausedByReconMenu)
+                {
+                    CloseReconPauseMenu();
+                }
+                else
+                {
+                    OpenReconPauseMenu();
+                }
+                return;
+            }
+
+            if (pausedByReconMenu)
+            {
+                HideReportingUi();
+                return;
+            }
+
             UpdateReconMode();
             return;
         }
@@ -358,13 +407,29 @@ public sealed class GameSceneUIController : MonoBehaviour
         }
 
         resultDisplayed = true;
+        float elapsedSeconds = GetElapsedTime();
+        bool synchronizedCallCompleted = GameMultiplayerController.IsActive &&
+                                         GameMultiplayerController.Instance.IsReportCompleted;
+        OfficialTrainingObservation observation = trainingTracker != null
+            ? trainingTracker.Capture(
+                ToOfficialRole(TitleSceneController.SelectedRole),
+                elapsedSeconds,
+                true,
+                synchronizedCallCompleted)
+            : CreateFallbackObservation(elapsedSeconds);
+        OfficialTrainingResult evaluation = OfficialTrainingEvaluator.Evaluate(observation);
+
         PauseForResult();
         resultTitleText.text = GetRoleDisplayName(TitleSceneController.SelectedRole) +
-                               "：リザルト";
+                               "：総合 " + evaluation.Overall.ToString("0.0") + " / 100" +
+                               (evaluation.SafetyGateApplied ? "（安全上限適用）" : string.Empty);
 
-        foreach (TMP_Text scoreText in resultScoreTexts)
+        for (int index = 0; index < resultScoreTexts.Length; index++)
         {
-            scoreText.text = PlaceholderScore;
+            OfficialScoreSection section = evaluation.Sections[index];
+            resultScoreTexts[index].text = BuildResultSectionText(
+                section,
+                index == resultScoreTexts.Length - 1);
         }
 
         practicePanel.SetActive(false);
@@ -374,6 +439,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         // 既存Canvas内で最前面にし、タイトルへ戻るボタンを操作可能にする。
         resultPanel.transform.SetAsLastSibling();
         resultPanel.SetActive(true);
+        RefreshResultLayout();
 
         if (player != null)
         {
@@ -420,6 +486,7 @@ public sealed class GameSceneUIController : MonoBehaviour
 
     void OnDestroy()
     {
+        RestoreReconPauseForDestroy();
         RestoreTimeScale();
     }
 
@@ -468,6 +535,11 @@ public sealed class GameSceneUIController : MonoBehaviour
 
     void ReturnToTitle()
     {
+        if (pausedByReconMenu)
+        {
+            CloseReconPauseMenu();
+        }
+
         if (GameMultiplayerController.TryRequestReturnToTitle())
         {
             return;
@@ -490,11 +562,203 @@ public sealed class GameSceneUIController : MonoBehaviour
         SceneManager.LoadScene(titleSceneName);
     }
 
+    void ConfigureReconPauseMenu(Canvas canvas)
+    {
+        reconPausePanel = new GameObject(
+            "UIforReconPause",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image));
+        reconPausePanel.layer = resultPanel.layer;
+        RectTransform panelRect = reconPausePanel.GetComponent<RectTransform>();
+        panelRect.SetParent(canvas.transform, false);
+        Stretch(panelRect);
+
+        Image sourceBackdrop = resultPanel.GetComponent<Image>();
+        Image pauseBackdrop = reconPausePanel.GetComponent<Image>();
+        if (sourceBackdrop != null)
+        {
+            pauseBackdrop.material = sourceBackdrop.material;
+            pauseBackdrop.sprite = sourceBackdrop.sprite;
+            pauseBackdrop.type = sourceBackdrop.type;
+            pauseBackdrop.preserveAspect = sourceBackdrop.preserveAspect;
+            pauseBackdrop.color = sourceBackdrop.color;
+        }
+        else
+        {
+            pauseBackdrop.color = new Color(0f, 0f, 0f, 0.7f);
+        }
+        pauseBackdrop.raycastTarget = true;
+
+        TMP_Text pauseTitle = Instantiate(resultTitleText, reconPausePanel.transform);
+        pauseTitle.gameObject.name = "PauseTitle";
+        pauseTitle.gameObject.SetActive(true);
+        pauseTitle.text = "訓練を一時停止中";
+        pauseTitle.alignment = TextAlignmentOptions.Center;
+        pauseTitle.enableAutoSizing = true;
+        pauseTitle.fontSizeMin = 36f;
+        pauseTitle.fontSizeMax = 80f;
+        LayoutAnchoredRect(
+            pauseTitle.rectTransform,
+            new Vector2(0.20f, 0.64f),
+            new Vector2(0.80f, 0.79f));
+
+        reconContinueButton = CreateReconPauseButton(
+            "ContinueButton",
+            "訓練を続ける",
+            new Vector2(0.36f, 0.43f),
+            new Vector2(0.64f, 0.54f),
+            CloseReconPauseMenu);
+        reconAbortButton = CreateReconPauseButton(
+            "AbortButton",
+            "訓練を中断する",
+            new Vector2(0.36f, 0.27f),
+            new Vector2(0.64f, 0.38f),
+            AbortReconTraining);
+
+        Navigation continueNavigation = reconContinueButton.navigation;
+        continueNavigation.mode = Navigation.Mode.Explicit;
+        continueNavigation.selectOnUp = reconAbortButton;
+        continueNavigation.selectOnDown = reconAbortButton;
+        reconContinueButton.navigation = continueNavigation;
+
+        Navigation abortNavigation = reconAbortButton.navigation;
+        abortNavigation.mode = Navigation.Mode.Explicit;
+        abortNavigation.selectOnUp = reconContinueButton;
+        abortNavigation.selectOnDown = reconContinueButton;
+        reconAbortButton.navigation = abortNavigation;
+
+        reconPausePanel.SetActive(false);
+    }
+
+    Button CreateReconPauseButton(
+        string objectName,
+        string label,
+        Vector2 anchorMin,
+        Vector2 anchorMax,
+        UnityEngine.Events.UnityAction action)
+    {
+        Button button = Instantiate(titleButton, reconPausePanel.transform);
+        button.gameObject.name = objectName;
+        button.gameObject.SetActive(true);
+        button.onClick = new Button.ButtonClickedEvent();
+        button.onClick.AddListener(action);
+        LayoutAnchoredRect(button.transform as RectTransform, anchorMin, anchorMax);
+
+        TMP_Text labelText = button.GetComponentInChildren<TMP_Text>(true);
+        if (labelText != null)
+        {
+            labelText.text = label;
+            labelText.alignment = TextAlignmentOptions.Center;
+            labelText.enableAutoSizing = true;
+            labelText.fontSizeMin = 28f;
+            labelText.fontSizeMax = 64f;
+        }
+        return button;
+    }
+
+    void OpenReconPauseMenu()
+    {
+        if (pausedByReconMenu || reconPausePanel == null ||
+            currentMode != TitleSceneController.GameMode.Recon)
+        {
+            return;
+        }
+
+        timeScaleBeforeReconPause = Time.timeScale > 0f ? Time.timeScale : 1f;
+        Time.timeScale = 0f;
+        pausedByReconMenu = true;
+        SuspendReconPlayerControls();
+        HideReportingUi();
+
+        reconPausePanel.transform.SetAsLastSibling();
+        reconPausePanel.SetActive(true);
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        reconContinueButton.Select();
+    }
+
+    void CloseReconPauseMenu()
+    {
+        if (!pausedByReconMenu)
+        {
+            return;
+        }
+
+        Time.timeScale = timeScaleBeforeReconPause;
+        pausedByReconMenu = false;
+        if (reconPausePanel != null)
+        {
+            reconPausePanel.SetActive(false);
+        }
+        RestoreReconPlayerControls();
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+    }
+
+    void AbortReconTraining()
+    {
+        CloseReconPauseMenu();
+        ReturnToTitle();
+    }
+
+    void SuspendReconPlayerControls()
+    {
+        reconPausedPlayerControls.Clear();
+        if (player == null)
+        {
+            player = ScenarioSceneCatalog.FindPlayerObject(gameObject.scene)?.transform;
+        }
+        if (player == null)
+        {
+            return;
+        }
+
+        DisableForReconPause(player.GetComponent<PlayerMovement>());
+        DisableForReconPause(player.GetComponentInChildren<MouseLook>(true));
+        DisableForReconPause(player.GetComponent<PlayerCustomerCommand>());
+        DisableForReconPause(player.GetComponent<PlayerExtinguisherController>());
+    }
+
+    void DisableForReconPause(Behaviour behaviour)
+    {
+        if (behaviour == null || !behaviour.enabled)
+        {
+            return;
+        }
+
+        behaviour.enabled = false;
+        reconPausedPlayerControls.Add(behaviour);
+    }
+
+    void RestoreReconPlayerControls()
+    {
+        for (int i = 0; i < reconPausedPlayerControls.Count; i++)
+        {
+            Behaviour behaviour = reconPausedPlayerControls[i];
+            if (behaviour != null)
+            {
+                behaviour.enabled = true;
+            }
+        }
+        reconPausedPlayerControls.Clear();
+    }
+
+    void RestoreReconPauseForDestroy()
+    {
+        if (!pausedByReconMenu)
+        {
+            return;
+        }
+
+        Time.timeScale = timeScaleBeforeReconPause;
+        pausedByReconMenu = false;
+        RestoreReconPlayerControls();
+    }
+
     void RefreshTimeDisplay()
     {
-        float elapsedTime = GameMultiplayerController.IsActive
-            ? GameMultiplayerController.Instance.SynchronizedElapsedTime
-            : Time.unscaledTime - trainingStartedAt;
+        float elapsedTime = GetElapsedTime();
         int elapsedSeconds = Mathf.Max(0, Mathf.FloorToInt(elapsedTime));
         if (elapsedSeconds == lastDisplayedSecond)
         {
@@ -505,6 +769,13 @@ public sealed class GameSceneUIController : MonoBehaviour
         int minutes = elapsedSeconds / 60;
         int seconds = elapsedSeconds % 60;
         timeDisplayText.text = $"{minutes:00}:{seconds:00}";
+    }
+
+    float GetElapsedTime()
+    {
+        return GameMultiplayerController.IsActive
+            ? GameMultiplayerController.Instance.SynchronizedElapsedTime
+            : Mathf.Max(0f, Time.unscaledTime - trainingStartedAt);
     }
 
     void RefreshPracticeDisplay()
@@ -584,7 +855,7 @@ public sealed class GameSceneUIController : MonoBehaviour
                 }
                 if (activeFireCount > 0)
                 {
-                    return "ToDo（通報・報告）：火災場所と状況を確認し、消防へ通報してください。";
+                    return "ToDo（通報・報告）：火災を発見し、放送・受信機から場所を確認して消防へ通報してください。";
                 }
 
                 return fireExtinguished
@@ -629,6 +900,244 @@ public sealed class GameSceneUIController : MonoBehaviour
             default:
                 return "役割未選択";
         }
+    }
+
+    void ConfigureResultLayout()
+    {
+        LayoutGroup[] existingLayoutGroups = resultPanel.GetComponents<LayoutGroup>();
+        for (int i = 0; i < existingLayoutGroups.Length; i++)
+        {
+            existingLayoutGroups[i].enabled = false;
+        }
+
+        RectTransform titleRect = resultTitleText.rectTransform;
+        titleRect.anchorMin = new Vector2(0.06f, 0.84f);
+        titleRect.anchorMax = new Vector2(0.94f, 0.97f);
+        titleRect.offsetMin = Vector2.zero;
+        titleRect.offsetMax = Vector2.zero;
+        titleRect.localScale = Vector3.one;
+        resultTitleText.enableAutoSizing = true;
+        resultTitleText.fontSizeMin = 36f;
+        resultTitleText.fontSizeMax = 80f;
+        resultTitleText.alignment = TextAlignmentOptions.Center;
+
+        RectTransform buttonRect = titleButton.GetComponent<RectTransform>();
+        buttonRect.anchorMin = new Vector2(0.38f, 0.035f);
+        buttonRect.anchorMax = new Vector2(0.62f, 0.12f);
+        buttonRect.offsetMin = Vector2.zero;
+        buttonRect.offsetMax = Vector2.zero;
+        buttonRect.localScale = Vector3.one;
+
+        GameObject scrollObject = new GameObject(
+            "ResultDetails",
+            typeof(RectTransform),
+            typeof(Image),
+            typeof(ScrollRect));
+        scrollObject.layer = resultPanel.layer;
+        RectTransform scrollRectTransform = scrollObject.GetComponent<RectTransform>();
+        scrollRectTransform.SetParent(resultPanel.transform, false);
+        scrollRectTransform.anchorMin = new Vector2(0.08f, 0.15f);
+        scrollRectTransform.anchorMax = new Vector2(0.92f, 0.82f);
+        scrollRectTransform.offsetMin = Vector2.zero;
+        scrollRectTransform.offsetMax = Vector2.zero;
+
+        Image scrollRaycastArea = scrollObject.GetComponent<Image>();
+        scrollRaycastArea.color = new Color(0f, 0f, 0f, 0.01f);
+
+        GameObject viewportObject = new GameObject(
+            "Viewport",
+            typeof(RectTransform),
+            typeof(RectMask2D));
+        viewportObject.layer = resultPanel.layer;
+        RectTransform viewportRect = viewportObject.GetComponent<RectTransform>();
+        viewportRect.SetParent(scrollRectTransform, false);
+        viewportRect.anchorMin = Vector2.zero;
+        viewportRect.anchorMax = Vector2.one;
+        viewportRect.offsetMin = Vector2.zero;
+        viewportRect.offsetMax = Vector2.zero;
+
+        GameObject contentObject = new GameObject(
+            "Content",
+            typeof(RectTransform),
+            typeof(VerticalLayoutGroup),
+            typeof(ContentSizeFitter));
+        contentObject.layer = resultPanel.layer;
+        resultDetailsContent = contentObject.GetComponent<RectTransform>();
+        resultDetailsContent.SetParent(viewportRect, false);
+        resultDetailsContent.anchorMin = new Vector2(0f, 1f);
+        resultDetailsContent.anchorMax = new Vector2(1f, 1f);
+        resultDetailsContent.pivot = new Vector2(0.5f, 1f);
+        resultDetailsContent.anchoredPosition = Vector2.zero;
+        resultDetailsContent.sizeDelta = Vector2.zero;
+
+        VerticalLayoutGroup detailsLayout = contentObject.GetComponent<VerticalLayoutGroup>();
+        detailsLayout.padding = new RectOffset(24, 24, 24, 24);
+        detailsLayout.spacing = 24f;
+        detailsLayout.childAlignment = TextAnchor.UpperLeft;
+        detailsLayout.childControlWidth = true;
+        detailsLayout.childControlHeight = true;
+        detailsLayout.childForceExpandWidth = true;
+        detailsLayout.childForceExpandHeight = false;
+
+        ContentSizeFitter fitter = contentObject.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        for (int i = 0; i < resultScoreTexts.Length; i++)
+        {
+            TMP_Text scoreText = resultScoreTexts[i];
+            scoreText.rectTransform.SetParent(resultDetailsContent, false);
+            scoreText.rectTransform.localScale = Vector3.one;
+            scoreText.enableAutoSizing = false;
+            scoreText.fontSize = 42f;
+            scoreText.alignment = TextAlignmentOptions.TopLeft;
+            scoreText.textWrappingMode = TextWrappingModes.Normal;
+            scoreText.overflowMode = TextOverflowModes.Overflow;
+            scoreText.richText = true;
+            scoreText.raycastTarget = false;
+            scoreText.margin = new Vector4(12f, 8f, 12f, 8f);
+
+            LayoutElement layoutElement = scoreText.GetComponent<LayoutElement>();
+            if (layoutElement == null)
+            {
+                layoutElement = scoreText.gameObject.AddComponent<LayoutElement>();
+            }
+            layoutElement.minHeight = 160f;
+            layoutElement.preferredHeight = 240f;
+        }
+
+        ScrollRect scrollRect = scrollObject.GetComponent<ScrollRect>();
+        scrollRect.viewport = viewportRect;
+        scrollRect.content = resultDetailsContent;
+        scrollRect.horizontal = false;
+        scrollRect.vertical = true;
+        scrollRect.movementType = ScrollRect.MovementType.Clamped;
+        scrollRect.inertia = true;
+        scrollRect.scrollSensitivity = 55f;
+    }
+
+    void RefreshResultLayout()
+    {
+        Canvas.ForceUpdateCanvases();
+        float availableWidth = resultDetailsContent != null
+            ? resultDetailsContent.rect.width - 72f
+            : 0f;
+        if (availableWidth <= 0f)
+        {
+            RectTransform panelRect = resultPanel.GetComponent<RectTransform>();
+            availableWidth = Mathf.Max(800f, panelRect.rect.width * 0.8f);
+        }
+
+        for (int i = 0; i < resultScoreTexts.Length; i++)
+        {
+            TMP_Text scoreText = resultScoreTexts[i];
+            Vector2 preferred = scoreText.GetPreferredValues(
+                scoreText.text,
+                availableWidth,
+                0f);
+            LayoutElement layoutElement = scoreText.GetComponent<LayoutElement>();
+            layoutElement.preferredHeight = Mathf.Max(160f, preferred.y + 36f);
+        }
+
+        LayoutRebuilder.ForceRebuildLayoutImmediate(resultDetailsContent);
+        Canvas.ForceUpdateCanvases();
+        ScrollRect scrollRect = resultDetailsContent.GetComponentInParent<ScrollRect>();
+        if (scrollRect != null)
+        {
+            scrollRect.verticalNormalizedPosition = 1f;
+        }
+    }
+
+    static string BuildResultSectionText(
+        OfficialScoreSection section,
+        bool includeDisclaimer)
+    {
+        var builder = new StringBuilder();
+        builder.Append("<size=54><b>")
+            .Append(section.DisplayName)
+            .Append("　");
+        if (section.IsScored)
+        {
+            builder.Append(section.Score.ToString("0.0"))
+                .Append(" / 100</b></size>")
+                .Append("　達成 ")
+                .Append(section.AchievedCount)
+                .Append(" / ")
+                .Append(section.MeasuredCount);
+        }
+        else
+        {
+            builder.Append("採点対象なし</b></size>");
+        }
+
+        for (int i = 0; i < section.Criteria.Count; i++)
+        {
+            OfficialCriterionResult criterion = section.Criteria[i];
+            builder.Append('\n')
+                .Append(GetCriterionMark(criterion.State))
+                .Append(" [")
+                .Append(criterion.Code)
+                .Append("] ")
+                .Append(criterion.Label);
+
+            if (!string.IsNullOrEmpty(criterion.Detail))
+            {
+                builder.Append(" <size=32><color=#B8C1CC>（")
+                    .Append(criterion.Detail)
+                    .Append("）</color></size>");
+            }
+        }
+
+        if (includeDisclaimer)
+        {
+            builder.Append(
+                "\n\n<size=30><color=#B8C1CC>" +
+                "基準参照：広島市 自衛消防訓練資料／東京消防庁 防火管理体制指導マニュアル・行動チェック表\n" +
+                "「？」は現在の操作では判定できないため得点分母から除外。「－」は今回の状況では対象外。\n" +
+                "※配点・時間閾値は本シミュレーション用で、公的な合否判定や法定訓練の代替ではありません。" +
+                "</color></size>");
+        }
+
+        return builder.ToString();
+    }
+
+    static string GetCriterionMark(OfficialCriterionState state)
+    {
+        switch (state)
+        {
+            case OfficialCriterionState.Achieved:
+                return "<color=#66E08A>○</color>";
+            case OfficialCriterionState.Missed:
+                return "<color=#FF7B72>×</color>";
+            case OfficialCriterionState.NotApplicable:
+                return "<color=#AAB2BF>－</color>";
+            default:
+                return "<color=#F2C94C>？</color>";
+        }
+    }
+
+    static OfficialTrainingRole ToOfficialRole(
+        TitleSceneController.TrainingRole role)
+    {
+        switch (role)
+        {
+            case TitleSceneController.TrainingRole.Fireman:
+                return OfficialTrainingRole.Firefighter;
+            case TitleSceneController.TrainingRole.Escort:
+                return OfficialTrainingRole.EvacuationGuide;
+            default:
+                return OfficialTrainingRole.Reporter;
+        }
+    }
+
+    static OfficialTrainingObservation CreateFallbackObservation(float elapsedSeconds)
+    {
+        return new OfficialTrainingObservation
+        {
+            Role = ToOfficialRole(TitleSceneController.SelectedRole),
+            ElapsedSeconds = elapsedSeconds,
+            PlayerEvacuated = true
+        };
     }
 
     static TMP_Text FindText(Transform root, string objectName)

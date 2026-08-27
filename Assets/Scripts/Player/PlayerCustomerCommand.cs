@@ -55,6 +55,7 @@ public class PlayerCustomerCommand : MonoBehaviour
     public void OnEmployeeFireAlert(EmployeeAgentMove caller)
     {
         HasReceivedFireAlert = true;
+        OfficialTrainingSessionTracker.TryRecordFireAlertReceived(transform);
         string callerName = caller != null ? caller.name : "従業員";
         Debug.Log($"プレイヤーが{callerName}から火災発生の連絡を受けました", this);
     }
@@ -75,17 +76,28 @@ public class PlayerCustomerCommand : MonoBehaviour
             aimDirection.y = 0f;
         }
 
-        if (!GameMultiplayerController.TrySubmitCustomerCommand(aimDirection, false))
+        int nearbyCustomers = CountNearbyCustomers();
+        int affectedCustomers;
+        if (GameMultiplayerController.TrySubmitCustomerCommand(aimDirection, false))
         {
-            SendCommandToNearbyCustomers(aimDirection);
+            affectedCustomers = nearbyCustomers;
         }
+        else
+        {
+            affectedCustomers = SendCommandToNearbyCustomers(aimDirection);
+        }
+        OfficialTrainingSessionTracker.TryRecordCustomerGuidance(
+            transform,
+            nearbyCustomers,
+            affectedCustomers);
         ShowCommandIndicator(aimDirection);
     }
 
-    void SendCommandToNearbyCustomers(Vector3 aimDirection)
+    int SendCommandToNearbyCustomers(Vector3 aimDirection)
     {
         CustomerAgentMove[] customerActions = FindObjectsByType<CustomerAgentMove>(
             FindObjectsSortMode.None);
+        int affectedCustomers = 0;
 
         foreach (CustomerAgentMove action in customerActions)
         {
@@ -98,9 +110,11 @@ public class PlayerCustomerCommand : MonoBehaviour
 
             if (distance <= commandRadius)
             {
-                action.MoveInDirection(aimDirection);
+                if (action.MoveInDirection(aimDirection)) affectedCustomers++;
             }
         }
+
+        return affectedCustomers;
     }
 
     void LeadNearbyCustomers()
@@ -109,6 +123,11 @@ public class PlayerCustomerCommand : MonoBehaviour
         leadDirection.y = 0f;
         if (GameMultiplayerController.TrySubmitCustomerCommand(leadDirection, true))
         {
+            int nearbyCustomerCount = CountNearbyCustomers();
+            OfficialTrainingSessionTracker.TryRecordCustomerGuidance(
+                transform,
+                nearbyCustomerCount,
+                nearbyCustomerCount);
             ShowLeadIndicator();
             return;
         }
@@ -130,8 +149,24 @@ public class PlayerCustomerCommand : MonoBehaviour
             return;
         }
 
-        StartLeadingCustomers(nearbyCustomers);
+        int affectedCustomers = StartLeadingCustomers(nearbyCustomers);
+        OfficialTrainingSessionTracker.TryRecordCustomerGuidance(
+            transform,
+            nearbyCustomers.Length,
+            affectedCustomers);
         ShowLeadIndicator();
+    }
+
+    int CountNearbyCustomers()
+    {
+        CustomerAgentMove[] customers = FindObjectsByType<CustomerAgentMove>(
+            FindObjectsSortMode.None);
+        int count = 0;
+        for (int i = 0; i < customers.Length; i++)
+        {
+            if (IsCustomerInCommandRange(customers[i])) count++;
+        }
+        return count;
     }
 
     CustomerAgentMove[] GetNearbyCustomers(CustomerAgentMove[] customerActions)
@@ -163,7 +198,7 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     bool IsCustomerInCommandRange(CustomerAgentMove action)
     {
-        if (action == null)
+        if (action == null || !action.isActiveAndEnabled)
         {
             return false;
         }
@@ -172,7 +207,7 @@ public class PlayerCustomerCommand : MonoBehaviour
         return distance <= commandRadius;
     }
 
-    void StartLeadingCustomers(CustomerAgentMove[] customers)
+    int StartLeadingCustomers(CustomerAgentMove[] customers)
     {
         int followSlot = 0;
 
@@ -185,6 +220,7 @@ public class PlayerCustomerCommand : MonoBehaviour
         }
 
         isLeading = followSlot > 0;
+        return followSlot;
     }
 
     void StopLeadingFollowers(CustomerAgentMove[] customers)

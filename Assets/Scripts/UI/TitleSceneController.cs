@@ -56,9 +56,10 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public const string ReportAction =
         "1. 火災を発見する。\n" +
-        "2. 消防へ通報する。\n" +
-        "3. 火災状況を他の従業員へ報告する。\n" +
-        "4. 火災発生を客へ伝える。";
+        "2. 放送・受信機から火災場所を確認する。\n" +
+        "3. 消防へ通報する。\n" +
+        "4. 火災状況を他の従業員へ報告する。\n" +
+        "5. 火災発生を客へ伝える。";
 
     public const string FiremanAction =
         "1. 火災を発見する。\n" +
