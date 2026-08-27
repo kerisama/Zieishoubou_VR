@@ -28,6 +28,11 @@ public sealed class ScenarioBuildController : MonoBehaviour
     const string GameSceneName = "Game";
     const string TitleSceneName = "Title";
     const float ScenarioUiScale = 1.5f;
+    const float ScenarioButtonScale = 1.2f;
+    const float ScenarioToolbarTextScale = 1.4f;
+    const float ToolbarHorizontalMargin = 15f;
+    const float ToolbarContentWidth = 280f;
+    const float ToolbarFirstButtonY = -166f;
     const float CameraOrbitSensitivity = 0.2f;
     const float CameraMinimumPitch = 25f;
     const float CameraMaximumPitch = 90f;
@@ -270,39 +275,51 @@ public sealed class ScenarioBuildController : MonoBehaviour
         sideRect.anchorMax = new Vector2(0f, 1f);
         sideRect.pivot = new Vector2(0f, 0.5f);
         sideRect.anchoredPosition = Vector2.zero;
-        sideRect.sizeDelta = ScaleScenarioUi(new Vector2(310f, 0f));
+        sideRect.sizeDelta = ScaleScenarioUi(new Vector2(
+            ToolbarHorizontalMargin * 2f +
+            ToolbarContentWidth * ScenarioButtonScale,
+            0f));
 
         objectsText = FindText(scenarioPanel.transform, "Objects");
         if (objectsText == null)
         {
             objectsText = CreateText(
-                controlsRoot, "Objects", ScaleScenarioUi(new Vector2(15f, -16f)),
-                ScaleScenarioUi(new Vector2(280f, 72f)),
-                ScaleScenarioUi(21f), TextAlignmentOptions.TopLeft);
+                controlsRoot, "Objects",
+                ScaleScenarioUi(new Vector2(ToolbarHorizontalMargin, -16f)),
+                ScaleScenarioUi(new Vector2(ToolbarContentWidth, 72f)),
+                ScaleScenarioToolbarText(21f), TextAlignmentOptions.TopLeft);
         }
         textTemplate = objectsText;
-        LayoutRect(
+        LayoutTopStretch(
             objectsText.rectTransform,
-            ScaleScenarioUi(new Vector2(15f, -16f)),
-            ScaleScenarioUi(new Vector2(280f, 72f)));
+            ScaleScenarioUi(ToolbarHorizontalMargin),
+            ScaleScenarioUi(ToolbarHorizontalMargin),
+            ScaleScenarioUi(-16f),
+            ScaleScenarioUi(72f));
         ConfigureToolbarText(
-            objectsText, ScaleScenarioUi(21f), ScaleScenarioUi(12f));
+            objectsText,
+            ScaleScenarioToolbarText(21f),
+            ScaleScenarioToolbarText(12f));
 
         installedObjectsText = FindText(scenarioPanel.transform, "InstalledObjects");
         if (installedObjectsText == null)
         {
             installedObjectsText = CreateText(
                 controlsRoot, "InstalledObjects",
-                ScaleScenarioUi(new Vector2(15f, -94f)),
-                ScaleScenarioUi(new Vector2(280f, 58f)),
-                ScaleScenarioUi(19f), TextAlignmentOptions.TopLeft);
+                ScaleScenarioUi(new Vector2(ToolbarHorizontalMargin, -94f)),
+                ScaleScenarioUi(new Vector2(ToolbarContentWidth, 58f)),
+                ScaleScenarioToolbarText(19f), TextAlignmentOptions.TopLeft);
         }
-        LayoutRect(
+        LayoutTopStretch(
             installedObjectsText.rectTransform,
-            ScaleScenarioUi(new Vector2(15f, -94f)),
-            ScaleScenarioUi(new Vector2(280f, 58f)));
+            ScaleScenarioUi(ToolbarHorizontalMargin),
+            ScaleScenarioUi(ToolbarHorizontalMargin),
+            ScaleScenarioUi(-94f),
+            ScaleScenarioUi(58f));
         ConfigureToolbarText(
-            installedObjectsText, ScaleScenarioUi(19f), ScaleScenarioUi(11f));
+            installedObjectsText,
+            ScaleScenarioToolbarText(19f),
+            ScaleScenarioToolbarText(11f));
 
         ConnectOrCreateButton(controlsRoot, "Player", "プレイヤー", 15f, -166f,
             () => SetTool(EditTool.PlacePlayer));
@@ -328,13 +345,13 @@ public sealed class ScenarioBuildController : MonoBehaviour
         if (quit == null)
         {
             quit = CreateButton(controlsRoot, "Quit", "終了",
-                ScaleScenarioUi(new Vector2(15f, -430f)),
-                ScaleScenarioUi(new Vector2(280f, 42f)));
+                ScaleScenarioButtonPosition(new Vector2(15f, -430f)),
+                ScaleScenarioButtonSize(new Vector2(280f, 42f)));
         }
         LayoutRect(
             quit.transform as RectTransform,
-            ScaleScenarioUi(new Vector2(15f, -430f)),
-            ScaleScenarioUi(new Vector2(280f, 42f)));
+            ScaleScenarioButtonPosition(new Vector2(15f, -430f)),
+            ScaleScenarioButtonSize(new Vector2(280f, 42f)));
         SetButtonLabel(quit, "終了");
         SetButtonAction(quit, QuitScenarioBuild);
 
@@ -355,7 +372,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
         rect.anchorMax = new Vector2(1f, 1f);
         rect.pivot = new Vector2(1f, 1f);
         rect.anchoredPosition = ScaleScenarioUi(new Vector2(-18f, -18f));
-        rect.sizeDelta = ScaleScenarioUi(new Vector2(300f, 230f));
+        rect.sizeDelta = ScaleScenarioButtonSize(new Vector2(300f, 230f));
 
         propertyTitleText = FindText(propertyPanel.transform, "PropertyTitle");
         if (propertyTitleText == null)
@@ -376,9 +393,10 @@ public sealed class ScenarioBuildController : MonoBehaviour
         for (int index = 0; index < propertyButtons.Length; index++)
         {
             string buttonName = "Property" + (index + 1);
-            Vector2 buttonPosition =
-                ScaleScenarioUi(new Vector2(14f, -86f - 46f * index));
-            Vector2 buttonSize = ScaleScenarioUi(new Vector2(272f, 38f));
+            Vector2 buttonPosition = ScalePropertyButtonPosition(
+                new Vector2(14f, -86f - 46f * index));
+            Vector2 buttonSize =
+                ScaleScenarioButtonSize(new Vector2(272f, 38f));
             propertyButtons[index] = FindButton(propertyPanel.transform, buttonName);
             if (propertyButtons[index] == null)
             {
@@ -406,8 +424,10 @@ public sealed class ScenarioBuildController : MonoBehaviour
         UnityEngine.Events.UnityAction action)
     {
         Button button = FindButton(scenarioPanel.transform, objectName);
-        Vector2 buttonPosition = ScaleScenarioUi(new Vector2(x, y));
-        Vector2 buttonSize = ScaleScenarioUi(new Vector2(137f, 40f));
+        Vector2 buttonPosition =
+            ScaleScenarioButtonPosition(new Vector2(x, y));
+        Vector2 buttonSize =
+            ScaleScenarioButtonSize(new Vector2(137f, 40f));
         if (button == null)
         {
             button = CreateButton(
@@ -1383,7 +1403,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
             button = buttonObject.AddComponent<Button>();
             TMP_Text labelText = CreateText(
                 buttonObject.transform, "Text", Vector2.zero, size,
-                ScaleScenarioUi(18f),
+                ScaleScenarioButtonSize(18f),
                 TextAlignmentOptions.Center);
             Stretch(labelText.rectTransform);
         }
@@ -1467,6 +1487,26 @@ public sealed class ScenarioBuildController : MonoBehaviour
         rect.localRotation = Quaternion.identity;
     }
 
+    static void LayoutTopStretch(
+        RectTransform rect,
+        float leftInset,
+        float rightInset,
+        float anchoredTop,
+        float height)
+    {
+        if (rect == null)
+        {
+            return;
+        }
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(1f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.offsetMin = new Vector2(leftInset, anchoredTop - height);
+        rect.offsetMax = new Vector2(-rightInset, anchoredTop);
+        rect.localScale = Vector3.one;
+        rect.localRotation = Quaternion.identity;
+    }
+
     static Vector2 ScaleScenarioUi(Vector2 value)
     {
         return value * ScenarioUiScale;
@@ -1475,6 +1515,36 @@ public sealed class ScenarioBuildController : MonoBehaviour
     static float ScaleScenarioUi(float value)
     {
         return value * ScenarioUiScale;
+    }
+
+    static float ScaleScenarioToolbarText(float value)
+    {
+        return ScaleScenarioUi(value * ScenarioToolbarTextScale);
+    }
+
+    static Vector2 ScaleScenarioButtonPosition(Vector2 value)
+    {
+        Vector2 origin = new Vector2(
+            ToolbarHorizontalMargin, ToolbarFirstButtonY);
+        return ScaleScenarioUi(
+            origin + (value - origin) * ScenarioButtonScale);
+    }
+
+    static Vector2 ScalePropertyButtonPosition(Vector2 value)
+    {
+        Vector2 origin = new Vector2(14f, -86f);
+        return ScaleScenarioUi(
+            origin + (value - origin) * ScenarioButtonScale);
+    }
+
+    static Vector2 ScaleScenarioButtonSize(Vector2 value)
+    {
+        return ScaleScenarioUi(value * ScenarioButtonScale);
+    }
+
+    static float ScaleScenarioButtonSize(float value)
+    {
+        return ScaleScenarioUi(value * ScenarioButtonScale);
     }
 
     static void SetButtonAction(Button button, UnityEngine.Events.UnityAction action)
@@ -1490,8 +1560,8 @@ public sealed class ScenarioBuildController : MonoBehaviour
         {
             text.text = label;
             text.enableAutoSizing = true;
-            text.fontSizeMax = ScaleScenarioUi(21f);
-            text.fontSizeMin = ScaleScenarioUi(12f);
+            text.fontSizeMax = ScaleScenarioButtonSize(21f);
+            text.fontSizeMin = ScaleScenarioButtonSize(12f);
         }
     }
 
