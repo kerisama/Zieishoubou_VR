@@ -1498,14 +1498,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         exits.Clear();
         try
         {
-            GameObject[] taggedExits = GameObject.FindGameObjectsWithTag("Exit");
-            for (int i = 0; i < taggedExits.Length; i++)
-            {
-                if (taggedExits[i].scene == gameObject.scene)
-                {
-                    exits.Add(taggedExits[i].transform);
-                }
-            }
+            TrainingExitUtility.CollectExitTriggers(gameObject.scene, exits);
         }
         catch (UnityException exception)
         {

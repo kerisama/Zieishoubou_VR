@@ -220,6 +220,58 @@ namespace VRTraining.MVP.Tests
         }
 
         [Test]
+        public void OfficialTraining_ExplicitFireDiscoveryIsScoredWithoutLaterActions()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter,
+                ElapsedSeconds = 30f,
+                FireDiscovered = true,
+                FireWarningGiven = false,
+                Call119Completed = false,
+                AlarmLocationChecked = false
+            };
+
+            OfficialScoreSection procedure = OfficialTrainingEvaluator
+                .Evaluate(observation)
+                .GetSection(OfficialScoreDimension.Procedure);
+
+            Assert.That(procedure.Criteria[0].Label, Is.EqualTo("火災を発見する"));
+            Assert.That(procedure.Criteria[0].State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+        }
+
+        [Test]
+        public void GameTodo_ReporterSwitchesTo119OnlyAfterFireDiscovery()
+        {
+            System.Type controllerType = System.Type.GetType(
+                "GameSceneUIController, Assembly-CSharp");
+            Assert.That(controllerType, Is.Not.Null);
+
+            System.Reflection.MethodInfo buildToDo = controllerType.GetMethod(
+                "BuildToDoText",
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.NonPublic);
+            Assert.That(buildToDo, Is.Not.Null);
+
+            System.Type roleType = controllerType.Assembly.GetType(
+                "TitleSceneController+TrainingRole");
+            Assert.That(roleType, Is.Not.Null);
+            object reportRole = System.Enum.Parse(roleType, "Report");
+
+            string beforeDiscovery = (string)buildToDo.Invoke(
+                null,
+                new[] { reportRole, (object)1, false, false, false });
+            string afterDiscovery = (string)buildToDo.Invoke(
+                null,
+                new[] { reportRole, (object)1, false, false, true });
+
+            Assert.That(beforeDiscovery, Does.Contain("Gキーで確認"));
+            Assert.That(beforeDiscovery, Does.Not.Contain("119番通報してください"));
+            Assert.That(afterDiscovery, Does.Contain("119番通報してください"));
+        }
+
+        [Test]
         public void OfficialTraining_UnsafeExtinguishingCapsOverallAt59()
         {
             var observation = new OfficialTrainingObservation

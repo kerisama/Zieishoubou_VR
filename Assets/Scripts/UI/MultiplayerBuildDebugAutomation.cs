@@ -583,7 +583,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
         GameObject exit = null;
         try
         {
-            exit = GameObject.FindGameObjectWithTag("Exit");
+            exit = TrainingExitUtility.FindFirstExitTrigger(SceneManager.GetActiveScene());
         }
         catch (UnityException exception)
         {

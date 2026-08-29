@@ -55,7 +55,7 @@ public sealed class TitleSceneController : MonoBehaviour
     const string EscortRoleName = "避難誘導";
 
     public const string ReportAction =
-        "1. 火災を発見する。\n" +
+        "1. 炎に照準を合わせ、Gキーで火災を確認する。\n" +
         "2. 放送・受信機から火災場所を確認する。\n" +
         "3. 電話機に照準を合わせて左クリック、またはRキーで119番通報する。\n" +
         "4. 火災状況を他の従業員へ報告する。\n" +

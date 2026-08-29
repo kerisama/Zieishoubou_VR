@@ -5,6 +5,8 @@ using UnityEngine.AI;
 [RequireComponent(typeof(FireExtinguishable))]
 public class FireSpreadController : MonoBehaviour
 {
+    const int HazardCylinderSegments = 24;
+
     [Header("延焼")]
     [Min(0.1f)] public float spreadInterval = 5f;
     [Min(0.01f)] public float initialRadius = 0.5f;
@@ -35,7 +37,8 @@ public class FireSpreadController : MonoBehaviour
 
     FireExtinguishable extinguishable;
     GameObject hazardVolume;
-    BoxCollider hazardCollider;
+    MeshCollider hazardCollider;
+    Mesh hazardColliderMesh;
     NavMeshObstacle hazardObstacle;
     ParticleSystem[] particles;
     float[] initialParticleSizes;
@@ -239,11 +242,13 @@ public class FireSpreadController : MonoBehaviour
         hazardVolume = new GameObject($"{gameObject.name} Hazard Volume");
         hazardVolume.layer = gameObject.layer;
 
-        hazardCollider = hazardVolume.AddComponent<BoxCollider>();
+        hazardColliderMesh = CreateCylinderMesh(HazardCylinderSegments);
+        hazardCollider = hazardVolume.AddComponent<MeshCollider>();
+        hazardCollider.sharedMesh = hazardColliderMesh;
         hazardCollider.isTrigger = false;
 
         hazardObstacle = hazardVolume.AddComponent<NavMeshObstacle>();
-        hazardObstacle.shape = NavMeshObstacleShape.Box;
+        hazardObstacle.shape = NavMeshObstacleShape.Capsule;
         hazardObstacle.carving = true;
         hazardObstacle.carveOnlyStationary = true;
     }
@@ -260,12 +265,77 @@ public class FireSpreadController : MonoBehaviour
         Vector3 center = transform.position + Vector3.up * CurrentHeight * 0.5f;
 
         hazardVolume.transform.SetPositionAndRotation(center, Quaternion.identity);
-        hazardVolume.transform.localScale = Vector3.one;
-        hazardCollider.size = size;
-        hazardCollider.center = Vector3.zero;
+        // The generated mesh has radius 1 and height 1. Scaling it this way
+        // produces a flat-ended cylinder that follows the fire dimensions.
+        hazardVolume.transform.localScale = new Vector3(
+            blockedRadius,
+            CurrentHeight,
+            blockedRadius);
         hazardObstacle.size = size;
         hazardObstacle.center = Vector3.zero;
         SetHazardEnabled(true);
+    }
+
+    static Mesh CreateCylinderMesh(int segmentCount)
+    {
+        int segments = Mathf.Max(8, segmentCount);
+        int sideVertexCount = segments * 2;
+        int bottomRingStart = sideVertexCount;
+        int topRingStart = bottomRingStart + segments;
+        int bottomCenterIndex = topRingStart + segments;
+        int topCenterIndex = bottomCenterIndex + 1;
+
+        var vertices = new Vector3[topCenterIndex + 1];
+        var triangles = new int[segments * 12];
+
+        for (int i = 0; i < segments; i++)
+        {
+            float angle = Mathf.PI * 2f * i / segments;
+            float x = Mathf.Cos(angle);
+            float z = Mathf.Sin(angle);
+            Vector3 bottom = new Vector3(x, -0.5f, z);
+            Vector3 top = new Vector3(x, 0.5f, z);
+
+            vertices[i * 2] = bottom;
+            vertices[i * 2 + 1] = top;
+            vertices[bottomRingStart + i] = bottom;
+            vertices[topRingStart + i] = top;
+        }
+
+        vertices[bottomCenterIndex] = new Vector3(0f, -0.5f, 0f);
+        vertices[topCenterIndex] = new Vector3(0f, 0.5f, 0f);
+
+        int triangleIndex = 0;
+        for (int i = 0; i < segments; i++)
+        {
+            int next = (i + 1) % segments;
+            int sideBottom = i * 2;
+            int sideTop = sideBottom + 1;
+            int nextSideBottom = next * 2;
+            int nextSideTop = nextSideBottom + 1;
+
+            triangles[triangleIndex++] = sideBottom;
+            triangles[triangleIndex++] = sideTop;
+            triangles[triangleIndex++] = nextSideTop;
+            triangles[triangleIndex++] = sideBottom;
+            triangles[triangleIndex++] = nextSideTop;
+            triangles[triangleIndex++] = nextSideBottom;
+
+            triangles[triangleIndex++] = bottomCenterIndex;
+            triangles[triangleIndex++] = bottomRingStart + i;
+            triangles[triangleIndex++] = bottomRingStart + next;
+
+            triangles[triangleIndex++] = topCenterIndex;
+            triangles[triangleIndex++] = topRingStart + next;
+            triangles[triangleIndex++] = topRingStart + i;
+        }
+
+        var mesh = new Mesh { name = "Fire Hazard Cylinder" };
+        mesh.vertices = vertices;
+        mesh.triangles = triangles;
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
     }
 
     void CacheParticleSettings()
@@ -331,6 +401,11 @@ public class FireSpreadController : MonoBehaviour
         if (hazardVolume != null)
         {
             Destroy(hazardVolume);
+        }
+
+        if (hazardColliderMesh != null)
+        {
+            Destroy(hazardColliderMesh);
         }
     }
 }

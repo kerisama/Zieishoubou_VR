@@ -38,6 +38,7 @@ namespace VRTraining.MVP
         public bool? FireFailure;
 
         // 通報
+        public bool? FireDiscovered;
         public bool? FireWarningGiven;
         public bool? Call119Completed;
 
@@ -269,6 +270,7 @@ namespace VRTraining.MVP
         {
             bool?[] evidence =
             {
+                observation.FireDiscovered,
                 observation.FireWarningGiven,
                 observation.Call119Completed,
                 observation.AlarmLocationChecked

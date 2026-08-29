@@ -22,6 +22,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     Scene trainingScene;
     Transform localPlayer;
     bool initialized;
+    bool fireDiscovered;
     bool fireWarningGiven;
     bool emergencyCallCompleted;
     bool extinguisherPickedUp;
@@ -97,6 +98,19 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     {
         if (instance == null || !instance.initialized) return;
         instance.emergencyCallCompleted = true;
+    }
+
+    public static void TryRecordFireDiscovered(
+        Transform actor,
+        FireExtinguishable fire)
+    {
+        if (!CanRecordActor(actor) || fire == null ||
+            fire.gameObject.scene != instance.trainingScene)
+        {
+            return;
+        }
+
+        instance.fireDiscovered = true;
     }
 
     public static void TryRecordExtinguisherPickup(Transform actor)
@@ -231,6 +245,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
             ElapsedSeconds = Mathf.Max(0f, elapsedSeconds),
             FireFailure = fireObserved ? (bool?)!allFiresExtinguished : null,
 
+            FireDiscovered = fireDiscovered,
             FireWarningGiven = fireWarningGiven,
             Call119Completed = emergencyCallCompleted || synchronizedCallCompleted,
 
@@ -307,7 +322,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
         for (int i = 0; i < exits.Length; i++)
         {
             GameObject exit = exits[i];
-            if (exit == null || !exit.activeInHierarchy || exit.scene != trainingScene ||
+            if (!TrainingExitUtility.IsConcreteExitTrigger(exit, trainingScene) ||
                 !NavMesh.SamplePosition(exit.transform.position, out NavMeshHit destination,
                     3f, NavMesh.AllAreas))
             {

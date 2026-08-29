@@ -306,6 +306,10 @@ public sealed class KeypadController : MonoBehaviour
         openRequested = false;
         enteredNumber = string.Empty;
         UpdateDisplay();
+        // KeypadPanel is serialized before the practice HUD in Game.unity.
+        // Without moving this modal to the front, the HUD's transparent text
+        // raycast areas overlap the top row (1, 2 and 3) and consume clicks.
+        keypadPanel.transform.SetAsLastSibling();
         keypadPanel.SetActive(true);
 
         if (mouseLook != null)
@@ -386,6 +390,7 @@ public sealed class KeypadController : MonoBehaviour
         enteredNumber = string.Empty;
         UpdateDisplay();
 
+        dialogueRoot.transform.SetAsLastSibling();
         dialogueRoot.SetActive(true);
         SetSubtitle(firefighterSubtitle, "こちら消防署です。\n火事ですか？救急ですか？");
         SetSubtitle(callerSubtitle, string.Empty);

@@ -61,7 +61,11 @@ public class AgentRegistry : MonoBehaviour
         Instance.Goals.Clear();
         foreach (GameObject exit in GameObject.FindGameObjectsWithTag("Exit"))
         {
-            Instance.RegisterGoal(exit.transform);
+            if (exit != null &&
+                TrainingExitUtility.IsConcreteExitTrigger(exit, exit.scene))
+            {
+                Instance.RegisterGoal(exit.transform);
+            }
         }
     }
 

@@ -34,6 +34,7 @@ public class PlayerExtinguisherController : MonoBehaviour
     LineRenderer sprayLine;
     GameObject steamEffect;
     ParticleSystem[] steamParticles;
+    ExtinguisherAnimationController extinguisherAnimation;
     float sprayEndTime;
     float dischargeRemaining;
 
@@ -74,9 +75,9 @@ public class PlayerExtinguisherController : MonoBehaviour
                 TryPickUpExtinguisher();
             }
         }
-        else if (IsLeftClickHeld())
+        else
         {
-            FireExtinguisher();
+            UpdateHeldExtinguisherOperation();
         }
 
         if (heldExtinguisher != null && WasDropPressed())
@@ -135,7 +136,51 @@ public class PlayerExtinguisherController : MonoBehaviour
 
         SetHeldCollidersEnabled(false);
         dischargeRemaining = dischargeDuration;
+        extinguisherAnimation = heldExtinguisher
+            .GetComponentInChildren<ExtinguisherAnimationController>(true);
+        extinguisherAnimation?.ResetToStowed();
         OfficialTrainingSessionTracker.TryRecordExtinguisherPickup(transform);
+    }
+
+    void UpdateHeldExtinguisherOperation()
+    {
+        if (extinguisherAnimation == null)
+        {
+            // An unprepared extinguisher must never bypass the hose/pin steps.
+            return;
+        }
+
+        if (WasRightClickPressed())
+        {
+            TryAdvanceHeldExtinguisherPreparation();
+        }
+
+        // The left button only discharges after both right-click preparation
+        // stages have completed. Pulling the pin no longer fires automatically.
+        if (extinguisherAnimation.IsReadyToDischarge && IsLeftClickHeld())
+        {
+            FireExtinguisher();
+        }
+    }
+
+    public bool TryAdvanceHeldExtinguisherPreparation()
+    {
+        if (heldExtinguisher == null || extinguisherAnimation == null)
+        {
+            return false;
+        }
+
+        switch (extinguisherAnimation.Phase)
+        {
+            case ExtinguisherAnimationController.OperationPhase.Stowed:
+                return extinguisherAnimation.BeginHoseAim();
+
+            case ExtinguisherAnimationController.OperationPhase.HoseAimed:
+                return extinguisherAnimation.BeginPinPull();
+
+            default:
+                return false;
+        }
     }
 
     GameObject FindAimedExtinguisher()
@@ -410,10 +455,13 @@ public class PlayerExtinguisherController : MonoBehaviour
 
         SetHeldCollidersEnabled(true);
 
+        extinguisherAnimation?.ResetToStowed();
+
         heldExtinguisher = null;
         originalParent = null;
         heldBody = null;
         heldColliders = null;
+        extinguisherAnimation = null;
     }
 
     void CreateHoldPoint()
@@ -455,7 +503,12 @@ public class PlayerExtinguisherController : MonoBehaviour
             CreateSprayLine();
         }
 
-        Vector3 startPoint = holdPoint != null ? holdPoint.position : aimCamera.transform.position;
+        Vector3 startPoint = extinguisherAnimation != null &&
+                             extinguisherAnimation.Nozzle != null
+            ? extinguisherAnimation.Nozzle.position
+            : holdPoint != null
+                ? holdPoint.position
+                : aimCamera.transform.position;
         sprayLine.SetPosition(0, startPoint);
         sprayLine.SetPosition(1, endPoint);
         sprayLine.enabled = true;
@@ -498,7 +551,12 @@ public class PlayerExtinguisherController : MonoBehaviour
             steamParticles = steamEffect.GetComponentsInChildren<ParticleSystem>();
         }
 
-        Transform effectParent = holdPoint != null ? holdPoint : transform;
+        Transform effectParent = extinguisherAnimation != null &&
+                                 extinguisherAnimation.Nozzle != null
+            ? extinguisherAnimation.Nozzle
+            : holdPoint != null
+                ? holdPoint
+                : transform;
         steamEffect.transform.SetParent(effectParent);
         steamEffect.transform.localPosition = Vector3.zero;
         steamEffect.transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
@@ -573,6 +631,22 @@ public class PlayerExtinguisherController : MonoBehaviour
 
 #if ENABLE_LEGACY_INPUT_MANAGER
         return Input.GetMouseButton(0);
+#else
+        return false;
+#endif
+    }
+
+    bool WasRightClickPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Mouse.current != null)
+        {
+            return Mouse.current.rightButton.wasPressedThisFrame;
+        }
+#endif
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetMouseButtonDown(1);
 #else
         return false;
 #endif

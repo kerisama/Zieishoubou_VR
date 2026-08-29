@@ -117,6 +117,204 @@ namespace VRTraining.Fire.Tests
             yield return DestroyTestObject(fireObject);
         }
 
+        [UnityTest]
+        public IEnumerator FireHazardCollider_HasCircularCylinderFootprint()
+        {
+            GameObject fireObject = CreateInactiveFire("Cylinder Fire");
+            FireSpreadController spread = fireObject.AddComponent<FireSpreadController>();
+            spread.initialRadius = 0.5f;
+            spread.initialHeight = 2f;
+            spread.radiusGrowthPerStep = 0f;
+            spread.heightGrowthPerStep = 0f;
+            spread.blockedMargin = 0f;
+            spread.unextinguishableArea = 100f;
+            spread.enabled = false;
+
+            fireObject.SetActive(true);
+            Physics.SyncTransforms();
+            yield return null;
+
+            GameObject hazard = GameObject.Find("Cylinder Fire Hazard Volume");
+            Assert.That(hazard, Is.Not.Null);
+            Assert.That(hazard.GetComponent<BoxCollider>(), Is.Null);
+            MeshCollider cylinder = hazard.GetComponent<MeshCollider>();
+            Assert.That(cylinder, Is.Not.Null);
+
+            Assert.That(
+                Physics.Raycast(
+                    new Vector3(0f, 3f, 0f),
+                    Vector3.down,
+                    out RaycastHit centreHit,
+                    4f),
+                Is.True);
+            Assert.That(centreHit.collider, Is.SameAs(cylinder));
+
+            // This point was inside the old square footprint but is outside a
+            // radius-0.5 cylinder, so it must not collide with the fire.
+            Assert.That(
+                Physics.Raycast(
+                    new Vector3(0.45f, 3f, 0.45f),
+                    Vector3.down,
+                    4f),
+                Is.False);
+
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
+        public IEnumerator FireInCameraView_WithNoObstacle_IsVisible()
+        {
+            Camera camera = CreateCamera();
+            GameObject fireObject = CreateInactiveFire("Visible Fire");
+            fireObject.transform.position = new Vector3(0f, 0f, 5f);
+            fireObject.SetActive(true);
+            Physics.SyncTransforms();
+            yield return null;
+
+            Assert.That(
+                FireVisibilityUtility.IsVisible(
+                    camera,
+                    fireObject.GetComponent<FireExtinguishable>(),
+                    camera.transform),
+                Is.True);
+
+            Object.Destroy(camera.gameObject);
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
+        public IEnumerator FireBehindCamera_IsNotVisible()
+        {
+            Camera camera = CreateCamera();
+            GameObject fireObject = CreateInactiveFire("Fire Behind Camera");
+            fireObject.transform.position = new Vector3(0f, 0f, -5f);
+            fireObject.SetActive(true);
+            Physics.SyncTransforms();
+            yield return null;
+
+            Assert.That(
+                FireVisibilityUtility.IsVisible(
+                    camera,
+                    fireObject.GetComponent<FireExtinguishable>(),
+                    camera.transform),
+                Is.False);
+
+            Object.Destroy(camera.gameObject);
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
+        public IEnumerator FireBehindWall_IsNotVisible()
+        {
+            Camera camera = CreateCamera();
+            GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.name = "Visibility Test Wall";
+            wall.transform.position = new Vector3(0f, 0.5f, 2.5f);
+            wall.transform.localScale = new Vector3(2f, 2f, 0.2f);
+
+            GameObject fireObject = CreateInactiveFire("Occluded Fire");
+            fireObject.transform.position = new Vector3(0f, 0f, 5f);
+            fireObject.SetActive(true);
+            Physics.SyncTransforms();
+            yield return null;
+
+            Assert.That(
+                FireVisibilityUtility.IsVisible(
+                    camera,
+                    fireObject.GetComponent<FireExtinguishable>(),
+                    camera.transform),
+                Is.False);
+
+            Object.Destroy(wall);
+            Object.Destroy(camera.gameObject);
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
+        public IEnumerator FireNearViewCentre_IsAimedAt()
+        {
+            Camera camera = CreateCamera();
+            GameObject fireObject = CreateInactiveFire("Centred Fire");
+            fireObject.transform.position = new Vector3(0f, 0f, 5f);
+            fireObject.SetActive(true);
+            Physics.SyncTransforms();
+            yield return null;
+
+            Assert.That(
+                FireVisibilityUtility.IsAimedAt(
+                    camera,
+                    fireObject.GetComponent<FireExtinguishable>(),
+                    camera.transform),
+                Is.True);
+
+            Object.Destroy(camera.gameObject);
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
+        public IEnumerator VisibleFireAwayFromViewCentre_IsNotAimedAt()
+        {
+            Camera camera = CreateCamera();
+            GameObject fireObject = CreateInactiveFire("Off-centre Fire");
+            fireObject.transform.position = new Vector3(3f, 0f, 5f);
+            fireObject.SetActive(true);
+            Physics.SyncTransforms();
+            yield return null;
+
+            Assert.That(
+                FireVisibilityUtility.IsVisible(
+                    camera,
+                    fireObject.GetComponent<FireExtinguishable>(),
+                    camera.transform),
+                Is.True);
+            Assert.That(
+                FireVisibilityUtility.IsAimedAt(
+                    camera,
+                    fireObject.GetComponent<FireExtinguishable>(),
+                    camera.transform),
+                Is.False);
+
+            Object.Destroy(camera.gameObject);
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
+        public IEnumerator FireBehindWall_IsNotAimedAt()
+        {
+            Camera camera = CreateCamera();
+            GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.name = "Aim Test Wall";
+            wall.transform.position = new Vector3(0f, 0.5f, 2.5f);
+            wall.transform.localScale = new Vector3(2f, 2f, 0.2f);
+
+            GameObject fireObject = CreateInactiveFire("Occluded Aimed Fire");
+            fireObject.transform.position = new Vector3(0f, 0f, 5f);
+            fireObject.SetActive(true);
+            Physics.SyncTransforms();
+            yield return null;
+
+            Assert.That(
+                FireVisibilityUtility.IsAimedAt(
+                    camera,
+                    fireObject.GetComponent<FireExtinguishable>(),
+                    camera.transform),
+                Is.False);
+
+            Object.Destroy(wall);
+            Object.Destroy(camera.gameObject);
+            yield return DestroyTestObject(fireObject);
+        }
+
+        static Camera CreateCamera()
+        {
+            var cameraObject = new GameObject("Fire Visibility Test Camera");
+            Camera camera = cameraObject.AddComponent<Camera>();
+            camera.nearClipPlane = 0.01f;
+            camera.farClipPlane = 100f;
+            camera.fieldOfView = 60f;
+            return camera;
+        }
+
         static GameObject CreateInactiveFire(string objectName)
         {
             var fireObject = new GameObject(objectName);

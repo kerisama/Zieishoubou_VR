@@ -365,7 +365,20 @@ public sealed class ScenarioSceneCatalog
 
             if (nameMatches || tagged)
             {
-                AddOriginal(ScenarioObjectKind.Extinguisher, transform.gameObject);
+                // The animated FBX has a child named "fire_extinguisher" below
+                // the tagged wrapper. FindObjectsByType has no stable hierarchy
+                // order, so using the matching child directly can strip the
+                // wrapper's collider and ExtinguisherAnimationController from
+                // scenario-created copies. Always register the resolved root.
+                GameObject extinguisherRoot =
+                    PlayerExtinguisherController.ResolveExtinguisherRoot(transform);
+                if (extinguisherRoot != null &&
+                    IsUsableSceneObject(extinguisherRoot) &&
+                    extinguisherRoot.GetComponentInParent<Canvas>(true) == null &&
+                    !IsUnderPlayer(extinguisherRoot.transform))
+                {
+                    AddOriginal(ScenarioObjectKind.Extinguisher, extinguisherRoot);
+                }
             }
         }
 

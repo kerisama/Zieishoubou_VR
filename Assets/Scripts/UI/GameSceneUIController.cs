@@ -53,6 +53,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     Button reconAbortButton;
     RectTransform resultDetailsContent;
     Transform player;
+    Camera playerCamera;
     OfficialTrainingSessionTracker trainingTracker;
     TitleSceneController.GameMode currentMode;
     float trainingStartedAt;
@@ -62,6 +63,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     float timeScaleBeforeReconPause = 1f;
     int lastDisplayedSecond = -1;
     bool observedFire;
+    bool fireDiscovered;
     bool resultDisplayed;
     bool pausedByResult;
     bool pausedByReconMenu;
@@ -238,6 +240,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         titleButton.onClick.AddListener(ReturnToTitle);
 
         player = ScenarioSceneCatalog.FindPlayerObject(gameObject.scene)?.transform;
+        playerCamera = FindPlayerCamera(player);
         CacheExits();
 
         if (currentMode == TitleSceneController.GameMode.Recon)
@@ -310,6 +313,21 @@ public sealed class GameSceneUIController : MonoBehaviour
         {
             HideReportingUi();
             return;
+        }
+
+        if (TitleSceneController.SelectedRole == TitleSceneController.TrainingRole.Report &&
+            !fireDiscovered && WasFireConfirmationPressed())
+        {
+            if (TryConfirmVisibleFire())
+            {
+                RefreshPracticeDisplay();
+            }
+            else
+            {
+                Debug.LogWarning(
+                    "Gキー入力を検出しましたが、画面中央付近に確認可能な炎がありません。",
+                    this);
+            }
         }
 
         if (GameMultiplayerController.IsActive)
@@ -509,14 +527,7 @@ public sealed class GameSceneUIController : MonoBehaviour
 
         try
         {
-            GameObject[] taggedExits = GameObject.FindGameObjectsWithTag("Exit");
-            foreach (GameObject exit in taggedExits)
-            {
-                if (exit.scene == gameObject.scene)
-                {
-                    exits.Add(exit.transform);
-                }
-            }
+            TrainingExitUtility.CollectExitTriggers(gameObject.scene, exits);
         }
         catch (UnityException exception)
         {
@@ -837,14 +848,78 @@ public sealed class GameSceneUIController : MonoBehaviour
             TitleSceneController.SelectedRole,
             activeFireCount,
             fireExtinguished,
-            reportCompleted);
+            reportCompleted,
+            fireDiscovered);
+    }
+
+    bool TryConfirmVisibleFire()
+    {
+        if (player == null)
+        {
+            player = ScenarioSceneCatalog.FindPlayerObject(gameObject.scene)?.transform;
+        }
+        if (playerCamera == null)
+        {
+            playerCamera = FindPlayerCamera(player);
+        }
+        if (player == null || playerCamera == null)
+        {
+            return false;
+        }
+
+        FireExtinguishable[] fires = Object.FindObjectsByType<FireExtinguishable>(
+            FindObjectsInactive.Include,
+            FindObjectsSortMode.None);
+
+        for (int i = 0; i < fires.Length; i++)
+        {
+            FireExtinguishable fire = fires[i];
+            if (fire == null || fire.gameObject.scene != gameObject.scene ||
+                !fire.gameObject.activeInHierarchy || fire.IsExtinguished ||
+                !FireVisibilityUtility.IsAimedAt(playerCamera, fire, player))
+            {
+                continue;
+            }
+
+            fireDiscovered = true;
+            OfficialTrainingSessionTracker.TryRecordFireDiscovered(player, fire);
+            Debug.Log("通報係が炎に向かってGキーを押し、火災を確認しました。", fire);
+            return true;
+        }
+
+        return false;
+    }
+
+    static Camera FindPlayerCamera(Transform playerRoot)
+    {
+        if (playerRoot != null)
+        {
+            Camera[] cameras = playerRoot.GetComponentsInChildren<Camera>(true);
+            for (int i = 0; i < cameras.Length; i++)
+            {
+                if (cameras[i] != null && cameras[i].isActiveAndEnabled)
+                {
+                    return cameras[i];
+                }
+            }
+            if (cameras.Length > 0)
+            {
+                return cameras[0];
+            }
+        }
+
+        Camera mainCamera = Camera.main;
+        return mainCamera != null && mainCamera.gameObject.scene.IsValid()
+            ? mainCamera
+            : null;
     }
 
     static string BuildToDoText(
         TitleSceneController.TrainingRole role,
         int activeFireCount,
         bool fireExtinguished,
-        bool reportCompleted)
+        bool reportCompleted,
+        bool fireDiscovered)
     {
         switch (role)
         {
@@ -853,14 +928,20 @@ public sealed class GameSceneUIController : MonoBehaviour
                 {
                     return "ToDo（通報・報告）：消防への通報が完了しました。避難してください。";
                 }
+                if (fireExtinguished)
+                {
+                    return "ToDo（通報・報告）：鎮火状況を他の従業員へ報告してください。";
+                }
+                if (!fireDiscovered)
+                {
+                    return "ToDo（通報・報告）：炎に照準を合わせてGキーで確認してください。";
+                }
                 if (activeFireCount > 0)
                 {
                     return "ToDo（通報・報告）：電話機に照準を合わせて左クリック、またはRキーで119番通報してください。";
                 }
 
-                return fireExtinguished
-                    ? "ToDo（通報・報告）：鎮火状況を他の従業員へ報告してください。"
-                    : "ToDo（通報・報告）：館内を確認し、火災を発見してください。";
+                return "ToDo（通報・報告）：炎に照準を合わせてGキーで確認してください。";
 
             case TitleSceneController.TrainingRole.Fireman:
                 if (activeFireCount > 0)
@@ -1150,6 +1231,21 @@ public sealed class GameSceneUIController : MonoBehaviour
 #endif
 #if ENABLE_LEGACY_INPUT_MANAGER
         return Input.GetKeyDown(KeyCode.Escape);
+#else
+        return false;
+#endif
+    }
+
+    static bool WasFireConfirmationPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame)
+        {
+            return true;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.G);
 #else
         return false;
 #endif
