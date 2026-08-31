@@ -338,7 +338,8 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
-        if (TitleSceneController.SelectedRole == TitleSceneController.TrainingRole.Report &&
+        if ((TitleSceneController.SelectedRole == TitleSceneController.TrainingRole.Report ||
+             TitleSceneController.SelectedRole == TitleSceneController.TrainingRole.Fireman) &&
             !fireDiscovered && WasFireConfirmationPressed())
         {
             if (TryConfirmVisibleFire())
@@ -879,6 +880,8 @@ public sealed class GameSceneUIController : MonoBehaviour
             TrainingCommunicationState.IsReporterSituationShared;
         bool fireOutcomeReported =
             TrainingCommunicationState.IsFireOutcomeReported;
+        bool customerFireWarningGiven =
+            trainingTracker != null && trainingTracker.HasWarnedCustomers;
         string toDo = BuildToDoText(
             TitleSceneController.SelectedRole,
             activeFireCount,
@@ -888,7 +891,8 @@ public sealed class GameSceneUIController : MonoBehaviour
             fireDiscovered,
             extinguisherReady,
             reporterSituationShared,
-            fireOutcomeReported);
+            fireOutcomeReported,
+            customerFireWarningGiven);
         toDoText.text = toDo + BuildSharedSituationText(
             TitleSceneController.SelectedRole,
             reporterSituationShared,
@@ -931,7 +935,11 @@ public sealed class GameSceneUIController : MonoBehaviour
 
             fireDiscovered = true;
             OfficialTrainingSessionTracker.TryRecordFireDiscovered(player, fire);
-            Debug.Log("通報係が炎に向かってGキーを押し、火災を確認しました。", fire);
+            string roleName = TitleSceneController.SelectedRole ==
+                              TitleSceneController.TrainingRole.Fireman
+                ? "消火係"
+                : "通報係";
+            Debug.Log(roleName + "が炎に向かってGキーを押し、火災を確認しました。", fire);
             return true;
         }
 
@@ -971,13 +979,20 @@ public sealed class GameSceneUIController : MonoBehaviour
         bool fireDiscovered,
         bool extinguisherReady,
         bool reporterSituationShared,
-        bool fireOutcomeReported)
+        bool fireOutcomeReported,
+        bool customerFireWarningGiven)
     {
         switch (role)
         {
             case TitleSceneController.TrainingRole.Report:
                 if (emergencyCallCompleted)
                 {
+                    if (!customerFireWarningGiven)
+                    {
+                        return "ToDo（通報・報告）：Eキーで周りの客に「" +
+                               PlayerCustomerCommand.ReporterFireWarningMessage +
+                               "」と伝えてください。";
+                    }
                     return "ToDo（通報・報告）：消防への通報が完了しました。避難してください。";
                 }
                 if (!fireDiscovered)
@@ -992,6 +1007,10 @@ public sealed class GameSceneUIController : MonoBehaviour
                 return "ToDo（通報・報告）：電話機に照準を合わせて左クリック、またはRキーで119番通報してください。";
 
             case TitleSceneController.TrainingRole.Fireman:
+                if (!fireDiscovered && !reporterSituationShared)
+                {
+                    return "ToDo（初期消火）：炎に照準を合わせてGキーで確認するか、通報係から火災情報を受けてください。";
+                }
                 if (unextinguishableCount > 0)
                 {
                     return AddExtinguisherStatus(

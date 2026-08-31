@@ -948,17 +948,86 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
     static GameObject FindExtinguisherObject()
     {
         Scene activeScene = SceneManager.GetActiveScene();
+        ScenarioObjectMarker[] markers = FindObjectsByType<ScenarioObjectMarker>(
+            FindObjectsInactive.Exclude,
+            FindObjectsSortMode.None);
+        for (int i = 0; i < markers.Length; i++)
+        {
+            ScenarioObjectMarker marker = markers[i];
+            if (marker.gameObject.scene == activeScene &&
+                marker.gameObject.activeInHierarchy &&
+                marker.Record != null &&
+                marker.Record.kind == ScenarioObjectKind.Extinguisher)
+            {
+                return marker.gameObject;
+            }
+        }
+
         Transform[] transforms = FindObjectsByType<Transform>(
-            FindObjectsInactive.Include,
+            FindObjectsInactive.Exclude,
             FindObjectsSortMode.None);
         for (int i = 0; i < transforms.Length; i++)
         {
-            if (transforms[i].gameObject.scene == activeScene &&
-                transforms[i].name.IndexOf(
-                    "fire_extinguisher",
-                    StringComparison.OrdinalIgnoreCase) >= 0)
+            Transform candidate = transforms[i];
+            GameObject root =
+                PlayerExtinguisherController.ResolveExtinguisherRoot(candidate);
+            if (root == null)
             {
-                return transforms[i].gameObject;
+                bool candidateNameMatches =
+                    candidate.name.IndexOf(
+                        "fire_extinguisher",
+                        StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    candidate.name.IndexOf(
+                        "Extinguisher",
+                        StringComparison.OrdinalIgnoreCase) >= 0;
+                bool candidateTagged = false;
+                try
+                {
+                    candidateTagged = candidate.CompareTag("Extinguisher");
+                }
+                catch (UnityException)
+                {
+                    candidateTagged = false;
+                }
+
+                if ((candidateNameMatches || candidateTagged) &&
+                    candidate.gameObject.scene == activeScene &&
+                    candidate.GetComponentInParent<Canvas>(true) == null &&
+                    candidate.GetComponentInParent<PlayerExtinguisherController>(true) == null)
+                {
+                    return candidate.gameObject;
+                }
+            }
+
+            if (root == null ||
+                root.scene != activeScene ||
+                root.GetComponentInParent<Canvas>(true) != null ||
+                root.GetComponentInParent<PlayerExtinguisherController>(true) != null)
+            {
+                continue;
+            }
+
+            bool nameMatches =
+                candidate.name.IndexOf(
+                    "fire_extinguisher",
+                    StringComparison.OrdinalIgnoreCase) >= 0 ||
+                root.name.IndexOf(
+                    "Extinguisher",
+                    StringComparison.OrdinalIgnoreCase) >= 0;
+            bool tagged = false;
+            try
+            {
+                tagged = root.CompareTag("Extinguisher") ||
+                         candidate.CompareTag("Extinguisher");
+            }
+            catch (UnityException)
+            {
+                tagged = false;
+            }
+
+            if (nameMatches || tagged)
+            {
+                return root;
             }
         }
         return null;

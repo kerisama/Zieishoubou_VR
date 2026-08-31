@@ -195,6 +195,10 @@ public sealed class TrainingCommunicationState : MonoBehaviour
         state.reporterSituationShared = true;
         state.reporterFireLocation = NormalizeSnapshot(fireLocation, "不明");
         state.reporterUnavailableExits = NormalizeSnapshot(unavailableExits, "なし");
+        if (TitleSceneController.SelectedRole != TitleSceneController.TrainingRole.Report)
+        {
+            OfficialTrainingSessionTracker.TryRecordReporterSituationReceived();
+        }
     }
 
     public static void ApplyFireOutcome(
@@ -213,6 +217,10 @@ public sealed class TrainingCommunicationState : MonoBehaviour
         state.outcomeUnavailableExits = succeeded
             ? "なし"
             : NormalizeSnapshot(unavailableExits, "なし");
+        if (TitleSceneController.SelectedRole != TitleSceneController.TrainingRole.Fireman)
+        {
+            OfficialTrainingSessionTracker.TryRecordFireOutcomeReceived();
+        }
     }
 
     public static bool TryGetCurrentFireOutcome(Scene scene, out bool succeeded)

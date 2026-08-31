@@ -316,7 +316,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return false;
         }
 
-        if (!instance.extinguisherIdsByObject.TryGetValue(extinguisher, out string itemId))
+        if (!instance.TryGetExtinguisherItemId(extinguisher, out string itemId))
         {
             return false;
         }
@@ -336,7 +336,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return false;
         }
 
-        if (!instance.extinguisherIdsByObject.TryGetValue(extinguisher, out string itemId))
+        if (!instance.TryGetExtinguisherItemId(extinguisher, out string itemId))
         {
             return false;
         }
@@ -1096,6 +1096,47 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 return true;
             }
         }
+        return false;
+    }
+
+    bool TryGetExtinguisherItemId(GameObject extinguisher, out string itemId)
+    {
+        itemId = null;
+        if (extinguisher == null)
+        {
+            return false;
+        }
+
+        if (extinguisherIdsByObject.TryGetValue(extinguisher, out itemId))
+        {
+            return true;
+        }
+
+        GameObject resolved =
+            PlayerExtinguisherController.ResolveExtinguisherRoot(extinguisher.transform);
+        if (resolved != null && extinguisherIdsByObject.TryGetValue(resolved, out itemId))
+        {
+            return true;
+        }
+
+        Transform requested = extinguisher.transform;
+        for (int i = 0; i < extinguishers.Count; i++)
+        {
+            Transform registered = extinguishers[i].Transform;
+            if (registered == null)
+            {
+                continue;
+            }
+
+            if (requested == registered ||
+                requested.IsChildOf(registered) ||
+                registered.IsChildOf(requested))
+            {
+                itemId = extinguishers[i].Id;
+                return true;
+            }
+        }
+
         return false;
     }
 

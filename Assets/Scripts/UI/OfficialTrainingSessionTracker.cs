@@ -11,7 +11,9 @@ using VRTraining.MVP;
 [DefaultExecutionOrder(-450)]
 public sealed class OfficialTrainingSessionTracker : MonoBehaviour
 {
-    const float MinimumSafeExtinguishingDistance = 2f;
+    const float MinimumSafeExtinguishingDistance = 5f;
+    const float GuidanceDirectionDangerDistance = 12f;
+    const float GuidanceProbeDistance = 2f;
 
     static OfficialTrainingSessionTracker instance;
 
@@ -26,19 +28,25 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     bool fireWarningGiven;
     bool emergencyCallCompleted;
     bool extinguisherPickedUp;
+    bool fireKnownBeforeExtinguisherPickup;
     bool extinguisherDischarged;
     bool fireTargeted;
     bool safePositionForEveryTarget = true;
     bool escapeRouteForEveryTarget = true;
     bool unsafeFireTargeted;
     bool guidanceGiven;
+    bool safeGuidanceEvaluated;
+    bool safeGuidanceForEveryCommand = true;
     bool fireAlertReceived;
     bool reporterSituationShared;
+    bool reporterSituationReceived;
+    bool fireOutcomeReceived;
     bool extinguishingResultReported;
 
     public static OfficialTrainingSessionTracker Instance => instance;
     public bool IsFireDiscovered => fireDiscovered;
     public bool IsEmergencyCallCompleted => emergencyCallCompleted;
+    public bool HasWarnedCustomers => fireWarningGiven;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
@@ -110,6 +118,19 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
         instance.reporterSituationShared = true;
     }
 
+    public static void TryRecordReporterSituationReceived()
+    {
+        if (instance == null || !instance.initialized) return;
+        instance.reporterSituationReceived = true;
+        instance.fireAlertReceived = true;
+    }
+
+    public static void TryRecordFireOutcomeReceived()
+    {
+        if (instance == null || !instance.initialized) return;
+        instance.fireOutcomeReceived = true;
+    }
+
     public static void TryRecordExtinguishingResultReported()
     {
         if (instance == null || !instance.initialized) return;
@@ -133,6 +154,10 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     {
         if (!CanRecordActor(actor)) return;
         instance.extinguisherPickedUp = true;
+        instance.fireKnownBeforeExtinguisherPickup =
+            instance.fireDiscovered ||
+            instance.reporterSituationReceived ||
+            TrainingCommunicationState.IsReporterSituationShared;
     }
 
     public static void TryRecordExtinguisherDischarge(Transform actor)
@@ -152,7 +177,9 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
         bool isFirstTarget = !instance.fireTargeted;
         instance.extinguisherDischarged = true;
         instance.fireTargeted = true;
-        float distance = Vector3.Distance(actor.position, fire.transform.position);
+        Vector3 fireOffset = fire.transform.position - actor.position;
+        fireOffset.y = 0f;
+        float distance = fireOffset.magnitude;
         instance.safePositionForEveryTarget &=
             distance >= MinimumSafeExtinguishingDistance;
         if (isFirstTarget)
@@ -166,14 +193,29 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     public static void TryRecordCustomerGuidance(
         Transform actor,
         int notifiedCustomers,
-        int guidedCustomers)
+        int guidedCustomers,
+        Vector3 guidanceDirection)
     {
         if (!CanRecordActor(actor)) return;
         if (notifiedCustomers > 0)
         {
-            instance.fireWarningGiven = true;
+            bool isReporter = TitleSceneController.SelectedRole ==
+                              TitleSceneController.TrainingRole.Report;
+            bool callCompleted = instance.emergencyCallCompleted ||
+                                 (GameMultiplayerController.IsActive &&
+                                  GameMultiplayerController.Instance.IsReportCompleted);
+            if (!isReporter || callCompleted)
+            {
+                instance.fireWarningGiven = true;
+            }
         }
-        if (guidedCustomers > 0) instance.guidanceGiven = true;
+        if (guidedCustomers > 0)
+        {
+            instance.guidanceGiven = true;
+            instance.safeGuidanceEvaluated = true;
+            instance.safeGuidanceForEveryCommand &=
+                instance.IsGuidanceDirectionSafe(actor.position, guidanceDirection);
+        }
     }
 
     public static void TryRecordFireAlertReceived(Transform actor)
@@ -262,9 +304,12 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
             FireFailure = fireObserved ? (bool?)!allFiresExtinguished : null,
 
             FireDiscovered = fireDiscovered,
-            FireWarningGiven = fireWarningGiven || reporterSituationShared,
+            FireWarningGiven = fireWarningGiven,
             Call119Completed = emergencyCallCompleted || synchronizedCallCompleted,
 
+            FireKnownBeforeExtinguisherPickup = extinguisherPickedUp
+                ? (bool?)fireKnownBeforeExtinguisherPickup
+                : false,
             ExtinguisherPickedUp = extinguisherPickedUp,
             SafeExtinguishingPosition = safeExtinguishingPosition,
             FireSpreadAssessed = fireSpreadAssessed,
@@ -277,22 +322,35 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
                 : null,
             ExtinguishingResultReported = extinguishingResultReported,
 
-            EvacuationRouteConfirmed = null,
+            EvacuationRouteConfirmed = guidanceGiven
+                ? (bool?)(safeGuidanceEvaluated && safeGuidanceForEveryCommand)
+                : false,
             FireFloorAndAbovePrioritized = null,
             UpperFloorsThenLowerFloors = null,
             StragglersAndInjuriesChecked = customersAccountedFor,
+            FireInformationUsedForSafeGuidance = guidanceGiven
+                ? (bool?)(safeGuidanceEvaluated && safeGuidanceForEveryCommand)
+                : false,
+            CustomersSafelyEvacuatedAfterDirection = customerTotal > 0
+                ? (bool?)(guidanceGiven &&
+                          allCustomersEvacuated == true &&
+                          noCustomerIncapacitated == true)
+                : null,
 
-            AlarmLocationChecked = fireAlertReceived,
+            // 火災警報と火災場所の確認はR-01で一体評価する。
+            AlarmLocationChecked = null,
             FireLocationShared = reporterSituationShared,
             FailureBroadcastMade = null,
 
-            FirefighterInstructionReceived = fireAlertReceived,
+            FirefighterInstructionReceived =
+                fireDiscovered || reporterSituationReceived || fireAlertReceived,
             TeamsInstructed = reporterSituationShared,
             InitialExtinguishingPerformed = extinguisherDischarged,
             FireRoomDoorClosedAfterFailure = null,
             CooperatedWithEvacuationAfterFailure = null,
 
-            EvacuationInstructionReceived = fireAlertReceived,
+            EvacuationInstructionReceived =
+                reporterSituationReceived || fireOutcomeReceived || fireAlertReceived,
             FireFloorEvacuationStarted = guidanceGiven,
             AboveFloorEvacuatedAfterFailure = null,
 
@@ -316,6 +374,45 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
         return actor == instance.localPlayer ||
                actor.IsChildOf(instance.localPlayer) ||
                instance.localPlayer.IsChildOf(actor);
+    }
+
+    bool IsGuidanceDirectionSafe(Vector3 position, Vector3 direction)
+    {
+        if (!reporterSituationReceived && !fireOutcomeReceived)
+        {
+            return false;
+        }
+
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.001f)
+        {
+            return false;
+        }
+        direction.Normalize();
+
+        for (int i = 0; i < initialFires.Count; i++)
+        {
+            FireExtinguishable fire = initialFires[i];
+            if (fire == null || fire.IsExtinguished ||
+                !fire.gameObject.activeInHierarchy)
+            {
+                continue;
+            }
+
+            Vector3 toFire = fire.transform.position - position;
+            toFire.y = 0f;
+            float distance = toFire.magnitude;
+            if (distance <= 0.001f || distance > GuidanceDirectionDangerDistance)
+            {
+                continue;
+            }
+            if (Vector3.Dot(direction, toFire / distance) > 0.35f)
+            {
+                return false;
+            }
+        }
+
+        return HasReachableExit(position + direction * GuidanceProbeDistance);
     }
 
     bool HasReachableExit(Vector3 position)

@@ -168,7 +168,7 @@ namespace VRTraining.MVP.Tests
                 OfficialScoreDimension.Coordination);
 
             Assert.That(procedure.Score, Is.EqualTo(100f));
-            Assert.That(procedure.MeasuredCount, Is.EqualTo(3));
+            Assert.That(procedure.MeasuredCount, Is.EqualTo(2));
             Assert.That(coordination.IsScored, Is.False);
             Assert.That(coordination.Criteria[2].State,
                 Is.EqualTo(OfficialCriterionState.NotApplicable));
@@ -212,9 +212,10 @@ namespace VRTraining.MVP.Tests
             OfficialScoreSection coordination = result.GetSection(
                 OfficialScoreDimension.Coordination);
 
-            Assert.That(procedure.Criteria[0].Label, Is.EqualTo("火災を発見する"));
+            Assert.That(procedure.Criteria[0].Label,
+                Is.EqualTo("火災警報を確認し、火災場所を確認する"));
             Assert.That(procedure.Criteria[0].State,
-                Is.EqualTo(OfficialCriterionState.Achieved));
+                Is.EqualTo(OfficialCriterionState.Missed));
             Assert.That(coordination.Criteria[0].State,
                 Is.EqualTo(OfficialCriterionState.Missed));
         }
@@ -236,8 +237,89 @@ namespace VRTraining.MVP.Tests
                 .Evaluate(observation)
                 .GetSection(OfficialScoreDimension.Procedure);
 
-            Assert.That(procedure.Criteria[0].Label, Is.EqualTo("火災を発見する"));
+            Assert.That(procedure.Criteria[0].Label,
+                Is.EqualTo("火災警報を確認し、火災場所を確認する"));
             Assert.That(procedure.Criteria[0].State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+        }
+
+        [Test]
+        public void OfficialTraining_ReporterScoresEmployeeAndCustomerWarningsSeparately()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter,
+                ElapsedSeconds = 90f,
+                FireDiscovered = true,
+                FireWarningGiven = false,
+                Call119Completed = true,
+                FireLocationShared = true
+            };
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+            OfficialScoreSection procedure = result.GetSection(
+                OfficialScoreDimension.Procedure);
+            OfficialScoreSection coordination = result.GetSection(
+                OfficialScoreDimension.Coordination);
+
+            Assert.That(procedure.Criteria.Find(item => item.Code == "R-02").State,
+                Is.EqualTo(OfficialCriterionState.Missed));
+            Assert.That(coordination.Criteria.Find(item => item.Code == "RC-02").State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+        }
+
+        [TestCase(false, "F-09S", "F-09F")]
+        [TestCase(true, "F-09F", "F-09S")]
+        public void OfficialTraining_FirefighterScoresTheReportedOutcome(
+            bool fireFailure,
+            string achievedCode,
+            string notApplicableCode)
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Firefighter,
+                ElapsedSeconds = 120f,
+                FireFailure = fireFailure,
+                FireKnownBeforeExtinguisherPickup = true,
+                SafeExtinguishingPosition = true,
+                ExtinguishingResultReported = true
+            };
+
+            OfficialScoreSection procedure = OfficialTrainingEvaluator
+                .Evaluate(observation)
+                .GetSection(OfficialScoreDimension.Procedure);
+
+            Assert.That(procedure.Criteria.Find(item => item.Code == "F-01").State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+            Assert.That(procedure.Criteria.Find(item => item.Code == "F-02").Detail,
+                Does.Contain("5m"));
+            Assert.That(procedure.Criteria.Find(item => item.Code == achievedCode).State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+            Assert.That(procedure.Criteria.Find(item => item.Code == notApplicableCode).State,
+                Is.EqualTo(OfficialCriterionState.NotApplicable));
+        }
+
+        [Test]
+        public void OfficialTraining_EvacuationScoresInformationSafetyAndCompletion()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.EvacuationGuide,
+                ElapsedSeconds = 180f,
+                FireInformationUsedForSafeGuidance = true,
+                CustomersSafelyEvacuatedAfterDirection = true,
+                StragglersAndInjuriesChecked = true
+            };
+
+            OfficialScoreSection procedure = OfficialTrainingEvaluator
+                .Evaluate(observation)
+                .GetSection(OfficialScoreDimension.Procedure);
+
+            Assert.That(procedure.Criteria.Find(item => item.Code == "E-00").State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+            Assert.That(procedure.Criteria.Find(item => item.Code == "E-05").State,
+                Is.EqualTo(OfficialCriterionState.Achieved));
+            Assert.That(procedure.Criteria.Find(item => item.Code == "E-06").State,
                 Is.EqualTo(OfficialCriterionState.Achieved));
         }
 
@@ -261,13 +343,13 @@ namespace VRTraining.MVP.Tests
 
             string beforeDiscovery = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, 0, false, false, false, false, false, false });
+                new[] { reportRole, (object)1, 0, false, false, false, false, false, false, false });
             string afterDiscovery = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, 0, false, false, true, false, false, false });
+                new[] { reportRole, (object)1, 0, false, false, true, false, false, false, false });
             string afterSituationShare = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, 0, false, false, true, false, true, false });
+                new[] { reportRole, (object)1, 0, false, false, true, false, true, false, false });
 
             Assert.That(beforeDiscovery, Does.Contain("Gキーで確認"));
             Assert.That(beforeDiscovery, Does.Not.Contain("119番通報してください"));
@@ -294,10 +376,16 @@ namespace VRTraining.MVP.Tests
             Assert.That(roleType, Is.Not.Null);
             object reportRole = System.Enum.Parse(roleType, "Report");
 
+            string beforeCustomerWarning = (string)buildToDo.Invoke(
+                null,
+                new[] { reportRole, (object)1, 0, false, true, true, false, true, false, false });
             string afterCall = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, 0, false, true, true, false, true, false });
+                new[] { reportRole, (object)1, 0, false, true, true, false, true, false, true });
 
+            Assert.That(beforeCustomerWarning, Does.Contain("Eキーで周りの客"));
+            Assert.That(beforeCustomerWarning, Does.Contain(
+                "火災が発生しています。落ち着いて従業員の指示に従ってください。"));
             Assert.That(afterCall, Does.Contain("消防への通報が完了しました"));
             Assert.That(afterCall, Does.Contain("避難してください"));
         }
@@ -322,13 +410,13 @@ namespace VRTraining.MVP.Tests
 
             string whileExtinguishable = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 0, false, false, true, false, false, false });
+                new[] { firefighterRole, (object)1, 0, false, false, true, false, false, false, false });
             string afterUnextinguishable = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 1, false, false, true, false, false, false });
+                new[] { firefighterRole, (object)1, 1, false, false, true, false, false, false, false });
             string afterFailureReport = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 1, false, false, true, false, false, true });
+                new[] { firefighterRole, (object)1, 1, false, false, true, false, false, true, false });
 
             Assert.That(whileExtinguishable, Does.Contain("火元へ放射してください"));
             Assert.That(afterUnextinguishable, Does.Contain("消火を中止"));
@@ -357,10 +445,10 @@ namespace VRTraining.MVP.Tests
 
             string beforePinPull = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 0, false, false, true, false, false, false });
+                new[] { firefighterRole, (object)1, 0, false, false, true, false, false, false, false });
             string afterPinPull = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 0, false, false, true, true, false, false });
+                new[] { firefighterRole, (object)1, 0, false, false, true, true, false, false, false });
 
             Assert.That(beforePinPull, Does.Not.Contain("消火器：使用可能です"));
             Assert.That(afterPinPull, Does.Contain("消火器：使用可能です"));
@@ -382,10 +470,10 @@ namespace VRTraining.MVP.Tests
 
             string afterExtinguishing = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)0, 0, true, false, true, false, true, false });
+                new[] { firefighterRole, (object)0, 0, true, false, true, false, true, false, false });
             string afterSuccessReport = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)0, 0, true, false, true, false, true, true });
+                new[] { firefighterRole, (object)0, 0, true, false, true, false, true, true, false });
 
             Assert.That(afterExtinguishing,
                 Does.Contain("火元を確認し、消火完了を報告してください"));

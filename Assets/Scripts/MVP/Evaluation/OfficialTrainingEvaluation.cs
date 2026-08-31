@@ -43,6 +43,7 @@ namespace VRTraining.MVP
         public bool? Call119Completed;
 
         // 初期消火
+        public bool? FireKnownBeforeExtinguisherPickup;
         public bool? ExtinguisherPickedUp;
         public bool? SafeExtinguishingPosition;
         public bool? FireSpreadAssessed;
@@ -58,6 +59,8 @@ namespace VRTraining.MVP
         public bool? FireFloorAndAbovePrioritized;
         public bool? UpperFloorsThenLowerFloors;
         public bool? StragglersAndInjuriesChecked;
+        public bool? FireInformationUsedForSafeGuidance;
+        public bool? CustomersSafelyEvacuatedAfterDirection;
 
         // 連携（通報係）
         public bool? AlarmLocationChecked;
@@ -241,19 +244,19 @@ namespace VRTraining.MVP
             OfficialScoreSection coordination,
             OfficialScoreSection safety)
         {
-            Add(procedure, "R-01", "火災を発見する",
+            Add(procedure, "R-01", "火災警報を確認し、火災場所を確認する",
                 InferFireDiscovered(observation),
-                "通報・周囲への通知・放送受信などの火災対応操作から判定");
-            Add(procedure, "R-02", "大声で周囲に火災発生を伝える",
+                "炎に照準を合わせた火災確認操作から判定");
+            Add(procedure, "R-02", "周りの客に火災発生を伝える",
                 observation.FireWarningGiven,
-                "客への声掛け・誘導操作から判定");
-            Add(procedure, "R-03", "119番通報を行う",
+                "客の近くで行った火災発生の声掛けから判定");
+            Add(procedure, "R-03", "119番通報を行い、火災発生を伝える",
                 observation.Call119Completed,
                 "119番の通報会話完了から判定");
 
             Add(coordination, "RC-01", "放送・受信機から火災場所を確認する",
                 observation.AlarmLocationChecked);
-            Add(coordination, "RC-02", "出火場所を初期消火係へ連絡する",
+            Add(coordination, "RC-02", "他の従業員に火災発生と火災場所を伝える",
                 observation.FireLocationShared);
             AddConditional(
                 coordination,
@@ -271,8 +274,6 @@ namespace VRTraining.MVP
             bool?[] evidence =
             {
                 observation.FireDiscovered,
-                observation.FireWarningGiven,
-                observation.Call119Completed,
                 observation.AlarmLocationChecked
             };
 
@@ -293,11 +294,12 @@ namespace VRTraining.MVP
             OfficialScoreSection coordination,
             OfficialScoreSection safety)
         {
-            Add(procedure, "F-01", "近くの消火器を持ってくる",
-                observation.ExtinguisherPickedUp);
-            Add(procedure, "F-02", "火災場所の安全な位置まで持ってくる",
+            Add(procedure, "F-01", "火災を確認してから近くの消火器を探す",
+                observation.FireKnownBeforeExtinguisherPickup,
+                "直接確認または通報係からの情報受信後に消火器を取得したか判定");
+            Add(procedure, "F-02", "火元から約5m離れて消火器を使う",
                 observation.SafeExtinguishingPosition,
-                "火元から2m以上離れた放射位置から判定");
+                "火元から水平距離5m以上離れた放射位置から判定");
             Add(procedure, "F-03", "炎・煙の延焼状況と天井到達を確認する",
                 observation.FireSpreadAssessed,
                 "消火不能条件下で放射しなかったかを判定");
@@ -313,8 +315,22 @@ namespace VRTraining.MVP
             Add(procedure, "F-08", "消火結果を確認する",
                 observation.ExtinguishingOutcomeConfirmed,
                 "訓練終了時の火災状態から判定");
-            Add(procedure, "F-09", "消火結果を通報係へ報告する",
-                observation.ExtinguishingResultReported);
+            AddConditional(
+                procedure,
+                "F-09S",
+                "消火成功時、消火成功を他の従業員に伝える",
+                observation.FireFailure.HasValue
+                    ? (bool?)!observation.FireFailure.Value
+                    : null,
+                observation.ExtinguishingResultReported,
+                "消火失敗のため対象外");
+            AddConditional(
+                procedure,
+                "F-09F",
+                "消火失敗時、消火失敗と延焼状況を他の従業員に伝える",
+                observation.FireFailure,
+                observation.ExtinguishingResultReported,
+                "消火成功のため対象外");
 
             Add(coordination, "FC-01", "通報係の指示を受け、出火場所を確認する",
                 observation.FirefighterInstructionReceived);
@@ -351,6 +367,9 @@ namespace VRTraining.MVP
             OfficialScoreSection coordination,
             OfficialScoreSection safety)
         {
+            Add(procedure, "E-00", "共有された火災情報を基に危険箇所を避けて誘導する",
+                observation.FireInformationUsedForSafeGuidance,
+                "通報・消火係から情報を受けた後の誘導方向と安全な出口への経路から判定");
             Add(procedure, "E-01", "冷静に『火事です』などと火災発生を知らせる",
                 observation.FireWarningGiven,
                 "客への声掛け・誘導操作から判定");
@@ -363,6 +382,9 @@ namespace VRTraining.MVP
             Add(procedure, "E-05", "逃げ遅れ・けが人を確認する",
                 observation.StragglersAndInjuriesChecked,
                 "訓練終了時の客の残留・負傷状態から判定");
+            Add(procedure, "E-06", "避難方向を示して客を安全に避難させる",
+                observation.CustomersSafelyEvacuatedAfterDirection,
+                "誘導操作、全員の避難完了、負傷者なしの3条件から判定");
 
             Add(coordination, "EC-01", "初期消火担当から指示を受ける",
                 observation.EvacuationInstructionReceived);
@@ -409,7 +431,8 @@ namespace VRTraining.MVP
             string code,
             string label,
             bool? condition,
-            bool? observed)
+            bool? observed,
+            string notApplicableDetail = "初期消火成功のため対象外")
         {
             if (condition.HasValue && !condition.Value)
             {
@@ -417,7 +440,7 @@ namespace VRTraining.MVP
                 {
                     Code = code,
                     Label = label,
-                    Detail = "初期消火成功のため対象外",
+                    Detail = notApplicableDetail,
                     State = OfficialCriterionState.NotApplicable
                 });
                 return;

@@ -5,6 +5,22 @@ using UnityEngine.InputSystem;
 
 public class PlayerCustomerCommand : MonoBehaviour
 {
+    const string ReporterFireWarningSuffix =
+        "で火災が発生しています。落ち着いて従業員の指示に従ってください。";
+
+    public static string ReporterFireWarningMessage
+    {
+        get
+        {
+            string location = TrainingCommunicationState.ReporterFireLocation;
+            if (string.IsNullOrWhiteSpace(location) || location == "不明")
+            {
+                location = "〇〇";
+            }
+            return location + ReporterFireWarningSuffix;
+        }
+    }
+
     public Camera aimCamera;
     public float commandRadius = 5f;
     public KeyCode commandKey = KeyCode.E;
@@ -89,7 +105,9 @@ public class PlayerCustomerCommand : MonoBehaviour
         OfficialTrainingSessionTracker.TryRecordCustomerGuidance(
             transform,
             nearbyCustomers,
-            affectedCustomers);
+            affectedCustomers,
+            aimDirection);
+        LogReporterFireWarning(nearbyCustomers);
         ShowCommandIndicator(aimDirection);
     }
 
@@ -127,7 +145,9 @@ public class PlayerCustomerCommand : MonoBehaviour
             OfficialTrainingSessionTracker.TryRecordCustomerGuidance(
                 transform,
                 nearbyCustomerCount,
-                nearbyCustomerCount);
+                nearbyCustomerCount,
+                leadDirection);
+            LogReporterFireWarning(nearbyCustomerCount);
             ShowLeadIndicator();
             return;
         }
@@ -153,8 +173,21 @@ public class PlayerCustomerCommand : MonoBehaviour
         OfficialTrainingSessionTracker.TryRecordCustomerGuidance(
             transform,
             nearbyCustomers.Length,
-            affectedCustomers);
+            affectedCustomers,
+            leadDirection);
+        LogReporterFireWarning(nearbyCustomers.Length);
         ShowLeadIndicator();
+    }
+
+    void LogReporterFireWarning(int notifiedCustomers)
+    {
+        if (notifiedCustomers <= 0 ||
+            TitleSceneController.SelectedRole != TitleSceneController.TrainingRole.Report)
+        {
+            return;
+        }
+
+        Debug.Log("【通報係→客】" + ReporterFireWarningMessage, this);
     }
 
     int CountNearbyCustomers()
