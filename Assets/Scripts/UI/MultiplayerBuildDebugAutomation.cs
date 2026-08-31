@@ -525,6 +525,19 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
 
         if (participant == DebugParticipant.Host)
         {
+            if (!GameMultiplayerController.TryNotifyReporterSituationShared())
+            {
+                Fail("Situation share command could not be submitted");
+                yield break;
+            }
+            yield return WaitFor(
+                () => TrainingCommunicationState.IsReporterSituationShared,
+                10f,
+                "Reporter situation sharing");
+            if (failed)
+            {
+                yield break;
+            }
             if (!GameMultiplayerController.TryNotifyEmergencyCallCompleted())
             {
                 Fail("Report command could not be submitted");

@@ -242,7 +242,7 @@ namespace VRTraining.MVP.Tests
         }
 
         [Test]
-        public void GameTodo_ReporterSwitchesTo119OnlyAfterFireDiscovery()
+        public void GameTodo_ReporterSharesSituationBeforeCalling119()
         {
             System.Type controllerType = System.Type.GetType(
                 "GameSceneUIController, Assembly-CSharp");
@@ -261,18 +261,23 @@ namespace VRTraining.MVP.Tests
 
             string beforeDiscovery = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, 0, false, false, false, false });
+                new[] { reportRole, (object)1, 0, false, false, false, false, false, false });
             string afterDiscovery = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, 0, false, false, true, false });
+                new[] { reportRole, (object)1, 0, false, false, true, false, false, false });
+            string afterSituationShare = (string)buildToDo.Invoke(
+                null,
+                new[] { reportRole, (object)1, 0, false, false, true, false, true, false });
 
             Assert.That(beforeDiscovery, Does.Contain("Gキーで確認"));
             Assert.That(beforeDiscovery, Does.Not.Contain("119番通報してください"));
-            Assert.That(afterDiscovery, Does.Contain("119番通報してください"));
+            Assert.That(afterDiscovery, Does.Contain("Rキーで他の従業員"));
+            Assert.That(afterDiscovery, Does.Not.Contain("119番通報してください"));
+            Assert.That(afterSituationShare, Does.Contain("119番通報してください"));
         }
 
         [Test]
-        public void GameTodo_ReporterSwitchesToEmployeeNotificationAfter119Call()
+        public void GameTodo_ReporterSwitchesToEvacuationAfter119Call()
         {
             System.Type controllerType = System.Type.GetType(
                 "GameSceneUIController, Assembly-CSharp");
@@ -291,10 +296,10 @@ namespace VRTraining.MVP.Tests
 
             string afterCall = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, 0, false, true, true, false });
+                new[] { reportRole, (object)1, 0, false, true, true, false, true, false });
 
-            Assert.That(afterCall, Does.Contain("周りの従業員に火災状況を伝えてください"));
-            Assert.That(afterCall, Does.Not.Contain("避難してください"));
+            Assert.That(afterCall, Does.Contain("消防への通報が完了しました"));
+            Assert.That(afterCall, Does.Contain("避難してください"));
         }
 
         [Test]
@@ -317,15 +322,19 @@ namespace VRTraining.MVP.Tests
 
             string whileExtinguishable = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 0, false, false, true, false });
+                new[] { firefighterRole, (object)1, 0, false, false, true, false, false, false });
             string afterUnextinguishable = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 1, false, false, true, false });
+                new[] { firefighterRole, (object)1, 1, false, false, true, false, false, false });
+            string afterFailureReport = (string)buildToDo.Invoke(
+                null,
+                new[] { firefighterRole, (object)1, 1, false, false, true, false, false, true });
 
             Assert.That(whileExtinguishable, Does.Contain("火元へ放射してください"));
             Assert.That(afterUnextinguishable, Does.Contain("消火を中止"));
-            Assert.That(afterUnextinguishable, Does.Contain("安全な場所へ退避してください"));
+            Assert.That(afterUnextinguishable, Does.Contain("火災状況と消火失敗を報告してください"));
             Assert.That(afterUnextinguishable, Does.Not.Contain("火元へ放射してください"));
+            Assert.That(afterFailureReport, Does.Contain("避難誘導を開始してください"));
         }
 
         [Test]
@@ -348,13 +357,77 @@ namespace VRTraining.MVP.Tests
 
             string beforePinPull = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 0, false, false, true, false });
+                new[] { firefighterRole, (object)1, 0, false, false, true, false, false, false });
             string afterPinPull = (string)buildToDo.Invoke(
                 null,
-                new[] { firefighterRole, (object)1, 0, false, false, true, true });
+                new[] { firefighterRole, (object)1, 0, false, false, true, true, false, false });
 
             Assert.That(beforePinPull, Does.Not.Contain("消火器：使用可能です"));
             Assert.That(afterPinPull, Does.Contain("消火器：使用可能です"));
+        }
+
+        [Test]
+        public void GameTodo_FirefighterReportsSuccessfulExtinguishing()
+        {
+            System.Type controllerType = System.Type.GetType(
+                "GameSceneUIController, Assembly-CSharp");
+            Assert.That(controllerType, Is.Not.Null);
+            System.Reflection.MethodInfo buildToDo = controllerType.GetMethod(
+                "BuildToDoText",
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.NonPublic);
+            System.Type roleType = controllerType.Assembly.GetType(
+                "TitleSceneController+TrainingRole");
+            object firefighterRole = System.Enum.Parse(roleType, "Fireman");
+
+            string afterExtinguishing = (string)buildToDo.Invoke(
+                null,
+                new[] { firefighterRole, (object)0, 0, true, false, true, false, true, false });
+            string afterSuccessReport = (string)buildToDo.Invoke(
+                null,
+                new[] { firefighterRole, (object)0, 0, true, false, true, false, true, true });
+
+            Assert.That(afterExtinguishing,
+                Does.Contain("火元を確認し、消火完了を報告してください"));
+            Assert.That(afterSuccessReport,
+                Does.Contain("避難誘導を開始してください"));
+        }
+
+        [Test]
+        public void GameTodo_SharedSituationAndOutcomeAreShownToRecipientRoles()
+        {
+            System.Type controllerType = System.Type.GetType(
+                "GameSceneUIController, Assembly-CSharp");
+            Assert.That(controllerType, Is.Not.Null);
+            System.Reflection.MethodInfo buildShared = controllerType.GetMethod(
+                "BuildSharedSituationText",
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.NonPublic);
+            Assert.That(buildShared, Is.Not.Null);
+            System.Type roleType = controllerType.Assembly.GetType(
+                "TitleSceneController+TrainingRole");
+            object reporterRole = System.Enum.Parse(roleType, "Report");
+            object firefighterRole = System.Enum.Parse(roleType, "Fireman");
+            object escortRole = System.Enum.Parse(roleType, "Escort");
+
+            string firefighterInfo = (string)buildShared.Invoke(
+                null,
+                new[] { firefighterRole, (object)true, false, false,
+                    "火元1", "出口1", "更新火元", "なし" });
+            string escortUpdatedInfo = (string)buildShared.Invoke(
+                null,
+                new[] { escortRole, (object)true, true, false,
+                    "火元1", "出口1", "更新火元", "出口2" });
+            string reporterOutcomeInfo = (string)buildShared.Invoke(
+                null,
+                new[] { reporterRole, (object)true, true, true,
+                    "火元1", "出口1", "更新火元", "なし" });
+
+            Assert.That(firefighterInfo, Does.Contain("火災位置：火元1"));
+            Assert.That(escortUpdatedInfo, Does.Contain("消火結果：消火失敗"));
+            Assert.That(escortUpdatedInfo, Does.Contain("火災位置：更新火元"));
+            Assert.That(escortUpdatedInfo, Does.Contain("使えない出口：出口2"));
+            Assert.That(reporterOutcomeInfo, Does.Contain("消火結果：消火完了"));
         }
 
         [Test]

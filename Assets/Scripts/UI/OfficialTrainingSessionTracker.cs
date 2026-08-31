@@ -33,8 +33,11 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     bool unsafeFireTargeted;
     bool guidanceGiven;
     bool fireAlertReceived;
+    bool reporterSituationShared;
+    bool extinguishingResultReported;
 
     public static OfficialTrainingSessionTracker Instance => instance;
+    public bool IsFireDiscovered => fireDiscovered;
     public bool IsEmergencyCallCompleted => emergencyCallCompleted;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -99,6 +102,18 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     {
         if (instance == null || !instance.initialized) return;
         instance.emergencyCallCompleted = true;
+    }
+
+    public static void TryRecordReporterSituationShared()
+    {
+        if (instance == null || !instance.initialized) return;
+        instance.reporterSituationShared = true;
+    }
+
+    public static void TryRecordExtinguishingResultReported()
+    {
+        if (instance == null || !instance.initialized) return;
+        instance.extinguishingResultReported = true;
     }
 
     public static void TryRecordFireDiscovered(
@@ -247,7 +262,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
             FireFailure = fireObserved ? (bool?)!allFiresExtinguished : null,
 
             FireDiscovered = fireDiscovered,
-            FireWarningGiven = fireWarningGiven,
+            FireWarningGiven = fireWarningGiven || reporterSituationShared,
             Call119Completed = emergencyCallCompleted || synchronizedCallCompleted,
 
             ExtinguisherPickedUp = extinguisherPickedUp,
@@ -260,7 +275,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
             ExtinguishingOutcomeConfirmed = fireObserved
                 ? (bool?)allFiresExtinguished
                 : null,
-            ExtinguishingResultReported = null,
+            ExtinguishingResultReported = extinguishingResultReported,
 
             EvacuationRouteConfirmed = null,
             FireFloorAndAbovePrioritized = null,
@@ -268,11 +283,11 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
             StragglersAndInjuriesChecked = customersAccountedFor,
 
             AlarmLocationChecked = fireAlertReceived,
-            FireLocationShared = null,
+            FireLocationShared = reporterSituationShared,
             FailureBroadcastMade = null,
 
             FirefighterInstructionReceived = fireAlertReceived,
-            TeamsInstructed = null,
+            TeamsInstructed = reporterSituationShared,
             InitialExtinguishingPerformed = extinguisherDischarged,
             FireRoomDoorClosedAfterFailure = null,
             CooperatedWithEvacuationAfterFailure = null,

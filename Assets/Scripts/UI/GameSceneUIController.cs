@@ -151,6 +151,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         {
             ScenarioPracticeLoader.ApplyIfNeeded(gameObject.scene);
         }
+        TrainingCommunicationState.EnsureForScene(gameObject.scene);
 
         practicePanel = FindSceneObject(gameObject.scene, "UIforPractice");
         reconPanel = FindSceneObject(gameObject.scene, "UIforRecon");
@@ -212,6 +213,7 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
+        ConfigurePracticeTodoLayout();
         ConfigureResultLayout();
 
         Canvas canvas = practicePanel.GetComponentInParent<Canvas>(true);
@@ -279,6 +281,23 @@ public sealed class GameSceneUIController : MonoBehaviour
         {
             panel.SetActive(active);
         }
+    }
+
+    void ConfigurePracticeTodoLayout()
+    {
+        RectTransform rect = toDoText.rectTransform;
+        float height = Mathf.Max(rect.sizeDelta.y, 420f);
+        float top = rect.anchoredPosition.y + rect.sizeDelta.y * (1f - rect.pivot.y);
+        Vector2 size = rect.sizeDelta;
+        size.y = height;
+        rect.sizeDelta = size;
+        Vector2 position = rect.anchoredPosition;
+        position.y = top - height * (1f - rect.pivot.y);
+        rect.anchoredPosition = position;
+
+        toDoText.enableAutoSizing = true;
+        toDoText.fontSizeMin = 34f;
+        toDoText.fontSizeMax = 100f;
     }
 
     void Update()
@@ -856,14 +875,29 @@ public sealed class GameSceneUIController : MonoBehaviour
         }
         bool extinguisherReady =
             playerExtinguisher != null && playerExtinguisher.IsReadyToDischarge;
-        toDoText.text = BuildToDoText(
+        bool reporterSituationShared =
+            TrainingCommunicationState.IsReporterSituationShared;
+        bool fireOutcomeReported =
+            TrainingCommunicationState.IsFireOutcomeReported;
+        string toDo = BuildToDoText(
             TitleSceneController.SelectedRole,
             activeFireCount,
             unextinguishableCount,
             fireExtinguished,
             emergencyCallCompleted,
             fireDiscovered,
-            extinguisherReady);
+            extinguisherReady,
+            reporterSituationShared,
+            fireOutcomeReported);
+        toDoText.text = toDo + BuildSharedSituationText(
+            TitleSceneController.SelectedRole,
+            reporterSituationShared,
+            fireOutcomeReported,
+            TrainingCommunicationState.WasExtinguishingSuccessful,
+            TrainingCommunicationState.ReporterFireLocation,
+            TrainingCommunicationState.ReporterUnavailableExits,
+            TrainingCommunicationState.OutcomeFireLocation,
+            TrainingCommunicationState.OutcomeUnavailableExits);
     }
 
     bool TryConfirmVisibleFire()
@@ -935,35 +969,35 @@ public sealed class GameSceneUIController : MonoBehaviour
         bool fireExtinguished,
         bool emergencyCallCompleted,
         bool fireDiscovered,
-        bool extinguisherReady)
+        bool extinguisherReady,
+        bool reporterSituationShared,
+        bool fireOutcomeReported)
     {
         switch (role)
         {
             case TitleSceneController.TrainingRole.Report:
                 if (emergencyCallCompleted)
                 {
-                    return "ToDo（通報・報告）：周りの従業員に火災状況を伝えてください。";
-                }
-                if (fireExtinguished)
-                {
-                    return "ToDo（通報・報告）：鎮火状況を他の従業員へ報告してください。";
+                    return "ToDo（通報・報告）：消防への通報が完了しました。避難してください。";
                 }
                 if (!fireDiscovered)
                 {
                     return "ToDo（通報・報告）：炎に照準を合わせてGキーで確認してください。";
                 }
-                if (activeFireCount > 0)
+                if (!reporterSituationShared)
                 {
-                    return "ToDo（通報・報告）：電話機に照準を合わせて左クリック、またはRキーで119番通報してください。";
+                    return "ToDo（通報・報告）：Rキーで他の従業員に火災位置と使えない出口を伝えてください。";
                 }
 
-                return "ToDo（通報・報告）：炎に照準を合わせてGキーで確認してください。";
+                return "ToDo（通報・報告）：電話機に照準を合わせて左クリック、またはRキーで119番通報してください。";
 
             case TitleSceneController.TrainingRole.Fireman:
                 if (unextinguishableCount > 0)
                 {
                     return AddExtinguisherStatus(
-                        "ToDo（初期消火）：消火を中止し、Zキーで消火器を置いて、安全な場所へ退避してください。",
+                        fireOutcomeReported
+                            ? "ToDo（初期消火）：避難誘導を開始してください。"
+                            : "ToDo（初期消火）：消火を中止し、火災状況と消火失敗を報告してください。",
                         extinguisherReady);
                 }
                 if (activeFireCount > 0)
@@ -974,7 +1008,9 @@ public sealed class GameSceneUIController : MonoBehaviour
                 }
 
                 return AddExtinguisherStatus(fireExtinguished
-                    ? "ToDo（初期消火）：火元を確認し、再燃を警戒してください。"
+                    ? (fireOutcomeReported
+                        ? "ToDo（初期消火）：避難誘導を開始してください。"
+                        : "ToDo（初期消火）：火元を確認し、消火完了を報告してください。")
                     : "ToDo（初期消火）：消火器の位置を確認してください。",
                     extinguisherReady);
 
@@ -998,6 +1034,42 @@ public sealed class GameSceneUIController : MonoBehaviour
         return extinguisherReady
             ? toDo + "\n消火器：使用可能です"
             : toDo;
+    }
+
+    static string BuildSharedSituationText(
+        TitleSceneController.TrainingRole role,
+        bool reporterSituationShared,
+        bool fireOutcomeReported,
+        bool extinguishingSuccessful,
+        string reporterFireLocation,
+        string reporterUnavailableExits,
+        string outcomeFireLocation,
+        string outcomeUnavailableExits)
+    {
+        if (role == TitleSceneController.TrainingRole.Fireman &&
+            reporterSituationShared)
+        {
+            return "\n火災位置：" + reporterFireLocation +
+                   "\n使えない出口：" + reporterUnavailableExits;
+        }
+        if (role != TitleSceneController.TrainingRole.Escort &&
+            role != TitleSceneController.TrainingRole.Report)
+        {
+            return string.Empty;
+        }
+        if (fireOutcomeReported)
+        {
+            return "\n消火結果：" + (extinguishingSuccessful ? "消火完了" : "消火失敗") +
+                   "\n火災位置：" + outcomeFireLocation +
+                   "\n使えない出口：" + outcomeUnavailableExits;
+        }
+        if (role == TitleSceneController.TrainingRole.Escort &&
+            reporterSituationShared)
+        {
+            return "\n火災位置：" + reporterFireLocation +
+                   "\n使えない出口：" + reporterUnavailableExits;
+        }
+        return string.Empty;
     }
 
     static string GetRoleDisplayName(TitleSceneController.TrainingRole role)

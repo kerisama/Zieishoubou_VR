@@ -202,7 +202,7 @@ public sealed class KeypadController : MonoBehaviour
 
         if (!IsCallActive && !IsOpen && WasRKeyPressed())
         {
-            Open();
+            HandleCommunicationKey();
         }
 
         if (!EnsureUiInitialized())
@@ -281,8 +281,53 @@ public sealed class KeypadController : MonoBehaviour
             return;
         }
 
+        if (!CanOpenEmergencyCall())
+        {
+            return;
+        }
+
         openRequested = true;
         OpenWhenReady();
+    }
+
+    void HandleCommunicationKey()
+    {
+        switch (TitleSceneController.SelectedRole)
+        {
+            case TitleSceneController.TrainingRole.Report:
+                if (!TrainingCommunicationState.IsReporterSituationShared)
+                {
+                    TrainingCommunicationState.TryShareReporterSituation();
+                    return;
+                }
+                if (!IsEmergencyCallCompleted())
+                {
+                    Open();
+                }
+                return;
+
+            case TitleSceneController.TrainingRole.Fireman:
+                TrainingCommunicationState.TryReportFireOutcome();
+                return;
+
+            default:
+                return;
+        }
+    }
+
+    static bool CanOpenEmergencyCall()
+    {
+        return TitleSceneController.SelectedRole == TitleSceneController.TrainingRole.Report &&
+               TrainingCommunicationState.IsReporterSituationShared &&
+               !IsEmergencyCallCompleted();
+    }
+
+    static bool IsEmergencyCallCompleted()
+    {
+        return (OfficialTrainingSessionTracker.Instance != null &&
+                OfficialTrainingSessionTracker.Instance.IsEmergencyCallCompleted) ||
+               (GameMultiplayerController.IsActive &&
+                GameMultiplayerController.Instance.IsReportCompleted);
     }
 
     void OpenWhenReady()

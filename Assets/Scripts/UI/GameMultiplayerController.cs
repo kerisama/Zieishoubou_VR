@@ -57,6 +57,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
     const float WorldSendInterval = 0.1f;
     const float FireSendInterval = 0.2f;
     const float ItemSendInterval = 0.5f;
+    const float CommunicationSendInterval = 0.5f;
     const float MaximumPlayerStep = 8f;
     const float MaximumWorldCoordinate = 10000f;
     const float ExitValidationDistance = 4f;
@@ -87,6 +88,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
     float nextWorldSendTime;
     float nextFireSendTime;
     float nextItemSendTime;
+    float nextCommunicationSendTime;
     float hostStartedAt;
     float synchronizedElapsedTime;
     float nextExitRequestTime;
@@ -186,6 +188,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
 
         instance = this;
+        TrainingCommunicationState.EnsureForScene(gameObject.scene);
         CacheExits();
         CacheAuthorityEntities();
         RefreshRemotePlayers();
@@ -207,6 +210,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         nextWorldSendTime = Time.unscaledTime;
         nextFireSendTime = Time.unscaledTime;
         nextItemSendTime = Time.unscaledTime;
+        nextCommunicationSendTime = Time.unscaledTime;
         initialized = true;
 
         if (session.IsHost)
@@ -216,6 +220,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 BroadcastItemState(extinguishers[i]);
             }
             BroadcastExitState();
+            BroadcastCommunicationState();
         }
     }
 
@@ -269,6 +274,11 @@ public sealed class GameMultiplayerController : MonoBehaviour
                     BroadcastItemState(extinguishers[i]);
                 }
                 nextItemSendTime = now + ItemSendInterval;
+            }
+            if (now >= nextCommunicationSendTime)
+            {
+                BroadcastCommunicationState();
+                nextCommunicationSendTime = now + CommunicationSendInterval;
             }
         }
 
@@ -365,6 +375,26 @@ public sealed class GameMultiplayerController : MonoBehaviour
         return true;
     }
 
+    public static bool TryNotifyReporterSituationShared()
+    {
+        if (!IsActive)
+        {
+            return false;
+        }
+        instance.session.SendGameCommand("SITUATION_SHARE");
+        return true;
+    }
+
+    public static bool TryNotifyFireOutcomeReported()
+    {
+        if (!IsActive)
+        {
+            return false;
+        }
+        instance.session.SendGameCommand("FIRE_OUTCOME_REPORT");
+        return true;
+    }
+
     public static bool TryNotifyLocalExit()
     {
         if (!IsActive)
@@ -429,6 +459,12 @@ public sealed class GameMultiplayerController : MonoBehaviour
             case "REPORT":
                 HandleReportCommand(senderId);
                 break;
+            case "SITUATION_SHARE":
+                HandleSituationShareCommand(senderId);
+                break;
+            case "FIRE_OUTCOME_REPORT":
+                HandleFireOutcomeReportCommand(senderId);
+                break;
             case "EXIT":
                 HandleExitCommand(senderId);
                 break;
@@ -470,6 +506,9 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 break;
             case "REPORT_STATE":
                 reportCompleted = fields.Length == 2 && fields[1] == "1";
+                break;
+            case "COMMUNICATION_STATE":
+                ApplyCommunicationState(fields);
                 break;
             case "EXIT_STATE":
                 ApplyExitState(fields);
@@ -683,13 +722,94 @@ public sealed class GameMultiplayerController : MonoBehaviour
 
     void HandleReportCommand(string senderId)
     {
-        if (session.GetRole(senderId) != TitleSceneController.TrainingRole.Report || reportCompleted)
+        if (session.GetRole(senderId) != TitleSceneController.TrainingRole.Report ||
+            reportCompleted ||
+            !TrainingCommunicationState.IsReporterSituationShared)
         {
             return;
         }
 
         reportCompleted = true;
         session.BroadcastGameState(session.LocalPeerId, "REPORT_STATE|1");
+    }
+
+    void HandleSituationShareCommand(string senderId)
+    {
+        if (session.GetRole(senderId) != TitleSceneController.TrainingRole.Report ||
+            reportCompleted ||
+            TrainingCommunicationState.IsReporterSituationShared)
+        {
+            return;
+        }
+
+        TrainingCommunicationState.CaptureSituation(
+            gameObject.scene,
+            out string fireLocation,
+            out string unavailableExits);
+        TrainingCommunicationState.ApplyReporterSituation(fireLocation, unavailableExits);
+        BroadcastCommunicationState();
+    }
+
+    void HandleFireOutcomeReportCommand(string senderId)
+    {
+        if (session.GetRole(senderId) != TitleSceneController.TrainingRole.Fireman ||
+            TrainingCommunicationState.IsFireOutcomeReported ||
+            !TrainingCommunicationState.TryGetCurrentFireOutcome(
+                gameObject.scene,
+                out bool succeeded))
+        {
+            return;
+        }
+
+        TrainingCommunicationState.CaptureSituation(
+            gameObject.scene,
+            out string fireLocation,
+            out string unavailableExits);
+        TrainingCommunicationState.ApplyFireOutcome(
+            succeeded,
+            fireLocation,
+            unavailableExits);
+        BroadcastCommunicationState();
+    }
+
+    void BroadcastCommunicationState()
+    {
+        if (session == null || !session.IsHost)
+        {
+            return;
+        }
+
+        session.BroadcastGameState(
+            session.LocalPeerId,
+            "COMMUNICATION_STATE|" +
+            (TrainingCommunicationState.IsReporterSituationShared ? "1" : "0") + "|" +
+            (TrainingCommunicationState.IsFireOutcomeReported ? "1" : "0") + "|" +
+            (TrainingCommunicationState.WasExtinguishingSuccessful ? "1" : "0") + "|" +
+            EncodeField(TrainingCommunicationState.ReporterFireLocation) + "|" +
+            EncodeField(TrainingCommunicationState.ReporterUnavailableExits) + "|" +
+            EncodeField(TrainingCommunicationState.OutcomeFireLocation) + "|" +
+            EncodeField(TrainingCommunicationState.OutcomeUnavailableExits));
+    }
+
+    static void ApplyCommunicationState(string[] fields)
+    {
+        if (fields.Length != 8)
+        {
+            return;
+        }
+        if (fields[1] == "1")
+        {
+            TrainingCommunicationState.ApplyReporterSituation(
+                DecodeField(fields[4]),
+                DecodeField(fields[5]));
+        }
+        if (fields[2] == "1")
+        {
+            TrainingCommunicationState.ApplyFireOutcome(
+                fields[3] == "1",
+                DecodeField(fields[6]),
+                DecodeField(fields[7]));
+        }
     }
 
     void HandleExitCommand(string senderId)

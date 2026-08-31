@@ -90,9 +90,9 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     [Header("EmergencyCallMode 設定")]
     public float callSafeDistance = 10f;
     public float emergencyCallDuration = 2f;
-    public float fireAlertDelayAfterCall = 30f;
 
     public static event System.Action<EmployeeAgentMove> FireAlertBroadcast;
+    public static event System.Action<EmployeeAgentMove, bool> FireOutcomeBroadcast;
 
     [Header("デバッグ")]
     public bool debugLogs = false;
@@ -149,8 +149,8 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     float emergencyCallStartedAt = -1f;
     int emergencyCallConversationStep;
     bool emergencyCallCompleted;
-    float fireAlertBroadcastAt = -1f;
     bool fireAlertSent;
+    bool fireOutcomeSent;
 
     // ---- IScheduledAgent ----
 
@@ -756,6 +756,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
     void InitializeFireFighterMode()
     {
+        fireOutcomeSent = false;
         targetFire = FindNearestActiveFire();
         FindAndMoveToNearestExtinguisher();
     }
@@ -798,6 +799,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             {
                 agent.ResetPath();
                 agent.isStopped = true;
+                TryBroadcastFireOutcome();
                 return;
             }
             MoveToFirefightingPosition();
@@ -841,6 +843,43 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             timerSpray = 0f;
             ShowEmployeeExtinguisherSpray(fireAimPoint);
         }
+    }
+
+    void TryBroadcastFireOutcome()
+    {
+        if (fireOutcomeSent)
+        {
+            return;
+        }
+
+        bool observedFire = false;
+        bool anyUnextinguishable = false;
+        bool allExtinguished = true;
+        foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>(
+                     FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
+        {
+            if (fire == null || fire.gameObject.scene != gameObject.scene)
+            {
+                continue;
+            }
+            observedFire = true;
+            anyUnextinguishable |= fire.IsUnextinguishable;
+            allExtinguished &= fire.IsExtinguished;
+        }
+
+        if (!observedFire || (!anyUnextinguishable && !allExtinguished))
+        {
+            return;
+        }
+
+        fireOutcomeSent = true;
+        bool succeeded = allExtinguished && !anyUnextinguishable;
+        FireOutcomeBroadcast?.Invoke(this, succeeded);
+        Debug.Log(succeeded
+            ? $"({name})が他の従業員に消火完了を伝えました"
+            : $"({name})が他の従業員に消火失敗を伝えました",
+            this);
     }
 
     void FindAndMoveToNearestExtinguisher()
@@ -957,7 +996,6 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         emergencyCallCompleted = false;
         emergencyCallStartedAt = -1f;
         emergencyCallConversationStep = 0;
-        fireAlertBroadcastAt = -1f;
         fireAlertSent = false;
         hasEmergencyCallPosition = TryFindEmergencyCallPosition(out emergencyCallPosition);
         if (hasEmergencyCallPosition)
@@ -970,8 +1008,6 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     {
         if (emergencyCallCompleted)
         {
-            if (!fireAlertSent && Time.time >= fireAlertBroadcastAt)
-                BroadcastFireAlert();
             return;
         }
         if (!hasEmergencyCallPosition)
@@ -995,6 +1031,12 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
         agent.ResetPath();
         agent.isStopped = true;
+        if (!fireAlertSent)
+        {
+            // 通報係の訓練手順に合わせ、119番通報を始める前に
+            // 火災位置と避難上の注意を周囲へ共有する。
+            BroadcastFireAlert();
+        }
         if (emergencyCallStartedAt < 0f) emergencyCallStartedAt = Time.time;
 
         float elapsed = Time.time - emergencyCallStartedAt;
@@ -1009,7 +1051,6 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         if (elapsed >= Mathf.Max(0f, emergencyCallDuration))
         {
             emergencyCallCompleted = true;
-            fireAlertBroadcastAt = Time.time + fireAlertDelayAfterCall;
             Debug.Log("【従業員】通報が完了しました", this);
         }
     }
