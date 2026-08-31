@@ -77,6 +77,32 @@ namespace VRTraining.Fire.Tests
         }
 
         [UnityTest]
+        public IEnumerator SpreadDisabled_FireKeepsItsInitialSize()
+        {
+            GameObject fireObject = CreateInactiveFire("No Spread Fire");
+            FireSpreadController spread = fireObject.AddComponent<FireSpreadController>();
+            spread.initialRadius = 0.5f;
+            spread.radiusGrowthPerStep = 1f;
+            spread.initialHeight = 1f;
+            spread.heightGrowthPerStep = 1f;
+            spread.spreadInterval = 0.1f;
+            spread.unextinguishableArea = 100f;
+            spread.blockedMargin = 0f;
+            spread.SpreadEnabled = false;
+
+            fireObject.SetActive(true);
+            float initialRadius = spread.CurrentRadius;
+            float initialHeight = spread.CurrentHeight;
+            yield return new WaitForSeconds(0.25f);
+
+            Assert.That(spread.CurrentRadius, Is.EqualTo(initialRadius));
+            Assert.That(spread.CurrentHeight, Is.EqualTo(initialHeight));
+            Assert.That(fireObject.GetComponent<FireExtinguishable>().CanBeExtinguished, Is.True);
+
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
         public IEnumerator SmokeStartsAtFireCentre_ThenDescendsInExactlyFourStages()
         {
             GameObject ceiling = CreateCeiling(1.5f);

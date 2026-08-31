@@ -6,13 +6,14 @@ using UnityEngine.AI;
 public class FireSpreadController : MonoBehaviour
 {
     const int HazardCylinderSegments = 24;
+    const float DefaultGrowthPerStep = 0.35f * 0.4f;
 
     [Header("延焼")]
     [Min(0.1f)] public float spreadInterval = 5f;
     [Min(0.01f)] public float initialRadius = 0.5f;
-    [Min(0f)] public float radiusGrowthPerStep = 0.35f;
+    [Min(0f)] public float radiusGrowthPerStep = DefaultGrowthPerStep;
     [Min(0.01f)] public float initialHeight = 1f;
-    [Min(0f)] public float heightGrowthPerStep = 0.35f;
+    [Min(0f)] public float heightGrowthPerStep = DefaultGrowthPerStep;
 
     [Header("天井の検出")]
     public bool stopVerticalAtCeiling = true;
@@ -29,6 +30,7 @@ public class FireSpreadController : MonoBehaviour
     public float CurrentRadius { get; private set; }
     public float CurrentHeight { get; private set; }
     public float CurrentArea => Mathf.PI * CurrentRadius * CurrentRadius;
+    public bool SpreadEnabled { get; set; } = true;
     public bool HasReachedCeiling { get; private set; }
     public float DetectedCeilingHeight { get; private set; } = Mathf.Infinity;
     public bool IsUnextinguishable => extinguishable != null &&
@@ -88,6 +90,11 @@ public class FireSpreadController : MonoBehaviour
         ApplyHeightAndCeilingContact(CurrentHeight);
         EvaluateUnextinguishableConditions();
         UpdateHazardVolume();
+
+        if (!SpreadEnabled)
+        {
+            return;
+        }
 
         if (Time.time < nextSpreadTime)
         {

@@ -47,7 +47,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
     TMP_Text objectsText;
     TMP_Text installedObjectsText;
     TMP_Text propertyTitleText;
-    readonly Button[] propertyButtons = new Button[3];
+    readonly Button[] propertyButtons = new Button[4];
     Button buttonTemplate;
     TMP_Text textTemplate;
     Camera editCamera;
@@ -372,7 +372,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
         rect.anchorMax = new Vector2(1f, 1f);
         rect.pivot = new Vector2(1f, 1f);
         rect.anchoredPosition = ScaleScenarioUi(new Vector2(-18f, -18f));
-        rect.sizeDelta = ScaleScenarioButtonSize(new Vector2(300f, 230f));
+        rect.sizeDelta = ScaleScenarioButtonSize(new Vector2(300f, 276f));
 
         propertyTitleText = FindText(propertyPanel.transform, "PropertyTitle");
         if (propertyTitleText == null)
@@ -767,6 +767,10 @@ public sealed class ScenarioBuildController : MonoBehaviour
         selectedObject = marker;
         ScenarioObjectRecord record = marker.Record;
         propertyPanel.SetActive(true);
+        for (int index = 0; index < propertyButtons.Length; index++)
+        {
+            propertyButtons[index].gameObject.SetActive(false);
+        }
         switch (record.kind)
         {
             case ScenarioObjectKind.Player:
@@ -796,10 +800,13 @@ public sealed class ScenarioBuildController : MonoBehaviour
                     ScenarioCustomerKnowledge.None));
                 break;
             case ScenarioObjectKind.Fire:
-                propertyTitleText.text = "炎の延焼速度\n現在: " + JapaneseFireSpeed(record.fireSpreadInterval);
+                propertyTitleText.text = "炎の延焼速度\n現在: " + JapaneseFireSpeed(
+                    record.fireSpreadMode,
+                    record.fireSpreadInterval);
                 ConfigurePropertyButton(0, "遅い（8秒）", () => SetFireInterval(8f));
                 ConfigurePropertyButton(1, "普通（5秒）", () => SetFireInterval(5f));
                 ConfigurePropertyButton(2, "速い（2.5秒）", () => SetFireInterval(2.5f));
+                ConfigurePropertyButton(3, "延焼なし", DisableFireSpread);
                 break;
             default:
                 propertyPanel.SetActive(false);
@@ -864,10 +871,25 @@ public sealed class ScenarioBuildController : MonoBehaviour
         {
             return;
         }
+        selectedObject.Record.fireSpreadMode = ScenarioFireSpreadMode.Spread;
         selectedObject.Record.fireSpreadInterval = seconds;
         ApplyRecordToPreview(selectedObject);
         ShowProperties(selectedObject);
-        SetStatus("延焼速度を「" + JapaneseFireSpeed(seconds) + "」に設定しました。");
+        SetStatus("延焼速度を「" + JapaneseFireSpeed(
+            ScenarioFireSpreadMode.Spread,
+            seconds) + "」に設定しました。");
+    }
+
+    void DisableFireSpread()
+    {
+        if (selectedObject == null || selectedObject.Record == null)
+        {
+            return;
+        }
+        selectedObject.Record.fireSpreadMode = ScenarioFireSpreadMode.None;
+        ApplyRecordToPreview(selectedObject);
+        ShowProperties(selectedObject);
+        SetStatus("炎を「延焼なし」に設定しました。");
     }
 
     void ApplyRecordToPreview(ScenarioObjectMarker marker)
@@ -1653,8 +1675,9 @@ public sealed class ScenarioBuildController : MonoBehaviour
         }
     }
 
-    static string JapaneseFireSpeed(float interval)
+    static string JapaneseFireSpeed(ScenarioFireSpreadMode mode, float interval)
     {
+        if (mode == ScenarioFireSpreadMode.None) return "延焼なし";
         if (interval <= 3f) return "速い";
         if (interval >= 7f) return "遅い";
         return "普通";

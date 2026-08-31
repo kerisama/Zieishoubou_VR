@@ -25,6 +25,12 @@ public enum ScenarioCustomerKnowledge
     Partial
 }
 
+public enum ScenarioFireSpreadMode
+{
+    Spread,
+    None
+}
+
 [Serializable]
 public struct ScenarioVector3
 {
@@ -56,6 +62,7 @@ public sealed class ScenarioObjectRecord
     public ScenarioCustomerKnowledge customerKnowledge = ScenarioCustomerKnowledge.All;
     public bool hasKnownGoalPosition;
     public ScenarioVector3 knownGoalPosition;
+    public ScenarioFireSpreadMode fireSpreadMode = ScenarioFireSpreadMode.Spread;
     public float fireSpreadInterval = 5f;
 
     public ScenarioObjectRecord Clone()
@@ -163,6 +170,10 @@ public static class ScenarioRuntimeState
                 if (string.IsNullOrWhiteSpace(record.id))
                 {
                     record.id = Guid.NewGuid().ToString("N");
+                }
+                if (!Enum.IsDefined(typeof(ScenarioFireSpreadMode), record.fireSpreadMode))
+                {
+                    record.fireSpreadMode = ScenarioFireSpreadMode.Spread;
                 }
                 record.fireSpreadInterval = Mathf.Max(0.1f, record.fireSpreadInterval);
             }
@@ -324,6 +335,10 @@ public static class ScenarioFileSystem
                     record.id = Guid.NewGuid().ToString("N");
                 }
 
+                if (!Enum.IsDefined(typeof(ScenarioFireSpreadMode), record.fireSpreadMode))
+                {
+                    record.fireSpreadMode = ScenarioFireSpreadMode.Spread;
+                }
                 record.fireSpreadInterval = Mathf.Max(0.1f, record.fireSpreadInterval);
             }
 

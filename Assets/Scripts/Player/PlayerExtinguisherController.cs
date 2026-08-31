@@ -39,6 +39,10 @@ public class PlayerExtinguisherController : MonoBehaviour
     float dischargeRemaining;
 
     public GameObject HeldExtinguisher => heldExtinguisher;
+    public bool IsReadyToDischarge =>
+        heldExtinguisher != null &&
+        extinguisherAnimation != null &&
+        extinguisherAnimation.IsReadyToDischarge;
 
     void Awake()
     {

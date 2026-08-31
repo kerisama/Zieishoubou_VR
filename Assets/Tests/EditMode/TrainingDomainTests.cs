@@ -261,14 +261,100 @@ namespace VRTraining.MVP.Tests
 
             string beforeDiscovery = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, false, false, false });
+                new[] { reportRole, (object)1, 0, false, false, false, false });
             string afterDiscovery = (string)buildToDo.Invoke(
                 null,
-                new[] { reportRole, (object)1, false, false, true });
+                new[] { reportRole, (object)1, 0, false, false, true, false });
 
             Assert.That(beforeDiscovery, Does.Contain("Gキーで確認"));
             Assert.That(beforeDiscovery, Does.Not.Contain("119番通報してください"));
             Assert.That(afterDiscovery, Does.Contain("119番通報してください"));
+        }
+
+        [Test]
+        public void GameTodo_ReporterSwitchesToEmployeeNotificationAfter119Call()
+        {
+            System.Type controllerType = System.Type.GetType(
+                "GameSceneUIController, Assembly-CSharp");
+            Assert.That(controllerType, Is.Not.Null);
+
+            System.Reflection.MethodInfo buildToDo = controllerType.GetMethod(
+                "BuildToDoText",
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.NonPublic);
+            Assert.That(buildToDo, Is.Not.Null);
+
+            System.Type roleType = controllerType.Assembly.GetType(
+                "TitleSceneController+TrainingRole");
+            Assert.That(roleType, Is.Not.Null);
+            object reportRole = System.Enum.Parse(roleType, "Report");
+
+            string afterCall = (string)buildToDo.Invoke(
+                null,
+                new[] { reportRole, (object)1, 0, false, true, true, false });
+
+            Assert.That(afterCall, Does.Contain("周りの従業員に火災状況を伝えてください"));
+            Assert.That(afterCall, Does.Not.Contain("避難してください"));
+        }
+
+        [Test]
+        public void GameTodo_FirefighterAdvancesToRetreatWhenFireIsUnextinguishable()
+        {
+            System.Type controllerType = System.Type.GetType(
+                "GameSceneUIController, Assembly-CSharp");
+            Assert.That(controllerType, Is.Not.Null);
+
+            System.Reflection.MethodInfo buildToDo = controllerType.GetMethod(
+                "BuildToDoText",
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.NonPublic);
+            Assert.That(buildToDo, Is.Not.Null);
+
+            System.Type roleType = controllerType.Assembly.GetType(
+                "TitleSceneController+TrainingRole");
+            Assert.That(roleType, Is.Not.Null);
+            object firefighterRole = System.Enum.Parse(roleType, "Fireman");
+
+            string whileExtinguishable = (string)buildToDo.Invoke(
+                null,
+                new[] { firefighterRole, (object)1, 0, false, false, true, false });
+            string afterUnextinguishable = (string)buildToDo.Invoke(
+                null,
+                new[] { firefighterRole, (object)1, 1, false, false, true, false });
+
+            Assert.That(whileExtinguishable, Does.Contain("火元へ放射してください"));
+            Assert.That(afterUnextinguishable, Does.Contain("消火を中止"));
+            Assert.That(afterUnextinguishable, Does.Contain("安全な場所へ退避してください"));
+            Assert.That(afterUnextinguishable, Does.Not.Contain("火元へ放射してください"));
+        }
+
+        [Test]
+        public void GameTodo_FirefighterShowsReadyStatusAfterSafetyPinIsPulled()
+        {
+            System.Type controllerType = System.Type.GetType(
+                "GameSceneUIController, Assembly-CSharp");
+            Assert.That(controllerType, Is.Not.Null);
+
+            System.Reflection.MethodInfo buildToDo = controllerType.GetMethod(
+                "BuildToDoText",
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.NonPublic);
+            Assert.That(buildToDo, Is.Not.Null);
+
+            System.Type roleType = controllerType.Assembly.GetType(
+                "TitleSceneController+TrainingRole");
+            Assert.That(roleType, Is.Not.Null);
+            object firefighterRole = System.Enum.Parse(roleType, "Fireman");
+
+            string beforePinPull = (string)buildToDo.Invoke(
+                null,
+                new[] { firefighterRole, (object)1, 0, false, false, true, false });
+            string afterPinPull = (string)buildToDo.Invoke(
+                null,
+                new[] { firefighterRole, (object)1, 0, false, false, true, true });
+
+            Assert.That(beforePinPull, Does.Not.Contain("消火器：使用可能です"));
+            Assert.That(afterPinPull, Does.Contain("消火器：使用可能です"));
         }
 
         [Test]

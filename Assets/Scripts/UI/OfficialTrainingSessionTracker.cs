@@ -35,6 +35,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     bool fireAlertReceived;
 
     public static OfficialTrainingSessionTracker Instance => instance;
+    public bool IsEmergencyCallCompleted => emergencyCallCompleted;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()

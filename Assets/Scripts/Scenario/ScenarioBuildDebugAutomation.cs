@@ -160,7 +160,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
         if (!PlaceAndChoose(editor, ScenarioObjectKind.Employee,
                 center + new Vector3(0f, 0f, zStep), 0) ||
             !PlaceAndChoose(editor, ScenarioObjectKind.Fire,
-                center + new Vector3(xStep, 0f, zStep), 2) ||
+                center + new Vector3(xStep, 0f, zStep), 3) ||
             !Place(editor, ScenarioObjectKind.Extinguisher,
                 center + new Vector3(-xStep * 1.5f, 0f, 0f)) ||
             !Place(editor, ScenarioObjectKind.Telephone,
@@ -305,7 +305,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
                 return false;
             }
             if (record.kind == ScenarioObjectKind.Fire &&
-                !Mathf.Approximately(record.fireSpreadInterval, 2.5f))
+                record.fireSpreadMode != ScenarioFireSpreadMode.None)
             {
                 return false;
             }
@@ -396,9 +396,9 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
         }
 
         FireSpreadController fire = FindFirstObjectByType<FireSpreadController>();
-        if (fire == null || !Mathf.Approximately(fire.spreadInterval, 2.5f))
+        if (fire == null || fire.SpreadEnabled)
         {
-            Fail("fire spread interval was not applied");
+            Fail("no-spread fire setting was not applied");
             return false;
         }
 

@@ -54,6 +54,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     RectTransform resultDetailsContent;
     Transform player;
     Camera playerCamera;
+    PlayerExtinguisherController playerExtinguisher;
     OfficialTrainingSessionTracker trainingTracker;
     TitleSceneController.GameMode currentMode;
     float trainingStartedAt;
@@ -241,6 +242,9 @@ public sealed class GameSceneUIController : MonoBehaviour
 
         player = ScenarioSceneCatalog.FindPlayerObject(gameObject.scene)?.transform;
         playerCamera = FindPlayerCamera(player);
+        playerExtinguisher = player != null
+            ? player.GetComponentInChildren<PlayerExtinguisherController>(true)
+            : null;
         CacheExits();
 
         if (currentMode == TitleSceneController.GameMode.Recon)
@@ -842,14 +846,24 @@ public sealed class GameSceneUIController : MonoBehaviour
                 $"火災状況：火災発生中（残り{activeFireCount}箇所）";
         }
 
-        bool reportCompleted = GameMultiplayerController.IsActive &&
-                               GameMultiplayerController.Instance.IsReportCompleted;
+        bool emergencyCallCompleted =
+            (trainingTracker != null && trainingTracker.IsEmergencyCallCompleted) ||
+            (GameMultiplayerController.IsActive &&
+             GameMultiplayerController.Instance.IsReportCompleted);
+        if (playerExtinguisher == null && player != null)
+        {
+            playerExtinguisher = player.GetComponentInChildren<PlayerExtinguisherController>(true);
+        }
+        bool extinguisherReady =
+            playerExtinguisher != null && playerExtinguisher.IsReadyToDischarge;
         toDoText.text = BuildToDoText(
             TitleSceneController.SelectedRole,
             activeFireCount,
+            unextinguishableCount,
             fireExtinguished,
-            reportCompleted,
-            fireDiscovered);
+            emergencyCallCompleted,
+            fireDiscovered,
+            extinguisherReady);
     }
 
     bool TryConfirmVisibleFire()
@@ -917,16 +931,18 @@ public sealed class GameSceneUIController : MonoBehaviour
     static string BuildToDoText(
         TitleSceneController.TrainingRole role,
         int activeFireCount,
+        int unextinguishableCount,
         bool fireExtinguished,
-        bool reportCompleted,
-        bool fireDiscovered)
+        bool emergencyCallCompleted,
+        bool fireDiscovered,
+        bool extinguisherReady)
     {
         switch (role)
         {
             case TitleSceneController.TrainingRole.Report:
-                if (reportCompleted)
+                if (emergencyCallCompleted)
                 {
-                    return "ToDo（通報・報告）：消防への通報が完了しました。避難してください。";
+                    return "ToDo（通報・報告）：周りの従業員に火災状況を伝えてください。";
                 }
                 if (fireExtinguished)
                 {
@@ -944,14 +960,23 @@ public sealed class GameSceneUIController : MonoBehaviour
                 return "ToDo（通報・報告）：炎に照準を合わせてGキーで確認してください。";
 
             case TitleSceneController.TrainingRole.Fireman:
+                if (unextinguishableCount > 0)
+                {
+                    return AddExtinguisherStatus(
+                        "ToDo（初期消火）：消火を中止し、Zキーで消火器を置いて、安全な場所へ退避してください。",
+                        extinguisherReady);
+                }
                 if (activeFireCount > 0)
                 {
-                    return "ToDo（初期消火）：消火器を取り、火元へ放射してください。";
+                    return AddExtinguisherStatus(
+                        "ToDo（初期消火）：消火器を取り、火元へ放射してください。",
+                        extinguisherReady);
                 }
 
-                return fireExtinguished
+                return AddExtinguisherStatus(fireExtinguished
                     ? "ToDo（初期消火）：火元を確認し、再燃を警戒してください。"
-                    : "ToDo（初期消火）：消火器の位置を確認してください。";
+                    : "ToDo（初期消火）：消火器の位置を確認してください。",
+                    extinguisherReady);
 
             case TitleSceneController.TrainingRole.Escort:
                 if (activeFireCount > 0)
@@ -966,6 +991,13 @@ public sealed class GameSceneUIController : MonoBehaviour
             default:
                 return "ToDo：役割が選択されていません。";
         }
+    }
+
+    static string AddExtinguisherStatus(string toDo, bool extinguisherReady)
+    {
+        return extinguisherReady
+            ? toDo + "\n消火器：使用可能です"
+            : toDo;
     }
 
     static string GetRoleDisplayName(TitleSceneController.TrainingRole role)

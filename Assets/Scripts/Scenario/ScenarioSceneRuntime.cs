@@ -193,6 +193,7 @@ public sealed class ScenarioSceneCatalog
         foreach (FireSpreadController fire in fires)
         {
             fire.spreadInterval = Mathf.Max(0.1f, record.fireSpreadInterval);
+            fire.SpreadEnabled = record.fireSpreadMode != ScenarioFireSpreadMode.None;
         }
     }
 

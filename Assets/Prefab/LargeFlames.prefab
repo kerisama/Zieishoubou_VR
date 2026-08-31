@@ -9682,9 +9682,9 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   spreadInterval: 5
   initialRadius: 0.5
-  radiusGrowthPerStep: 0.35
+  radiusGrowthPerStep: 0.14
   initialHeight: 1
-  heightGrowthPerStep: 0.35
+  heightGrowthPerStep: 0.14
   stopVerticalAtCeiling: 1
   ceilingMask:
     serializedVersion: 2
