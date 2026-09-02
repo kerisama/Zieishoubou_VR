@@ -584,6 +584,24 @@ namespace VRTraining.MVP.Tests
             }
         }
 
+        [Test]
+        public void GameScene_ContainsUiRequiredByGameSceneController()
+        {
+            const string scenePath = "Assets/Scenes/Game.unity";
+            string sceneYaml = File.ReadAllText(scenePath);
+            string[] panelNames =
+            {
+                "UIforPractice",
+                "UIforRecon",
+                "UIforResult"
+            };
+            foreach (string panelName in panelNames)
+            {
+                Assert.That(sceneYaml, Does.Contain("  m_Name: " + panelName),
+                    panelName + " is required by GameSceneUIController");
+            }
+        }
+
         static TrainingSessionState NewState(TrainingRole playerRole)
         {
             return new TrainingSessionState
