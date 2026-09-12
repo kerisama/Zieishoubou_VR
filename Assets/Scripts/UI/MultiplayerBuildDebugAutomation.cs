@@ -477,7 +477,8 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
             yield break;
         }
 
-        GameObject localPlayerObject = GameObject.Find("Player");
+        GameObject localPlayerObject =
+            ScenarioSceneCatalog.FindPlayerObject(SceneManager.GetActiveScene());
         if (localPlayerObject == null)
         {
             Fail("Game Player object was not found");

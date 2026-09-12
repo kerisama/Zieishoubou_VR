@@ -58,6 +58,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
     const float FireSendInterval = 0.2f;
     const float ItemSendInterval = 0.5f;
     const float CommunicationSendInterval = 0.5f;
+    const float ReportNotificationRetryInterval = 0.5f;
     const float MaximumPlayerStep = 8f;
     const float MaximumWorldCoordinate = 10000f;
     const float ExitValidationDistance = 4f;
@@ -89,10 +90,12 @@ public sealed class GameMultiplayerController : MonoBehaviour
     float nextFireSendTime;
     float nextItemSendTime;
     float nextCommunicationSendTime;
+    float nextReportNotificationTime;
     float hostStartedAt;
     float synchronizedElapsedTime;
     float nextExitRequestTime;
     bool reportCompleted;
+    bool reportNotificationPending;
     bool trainingFinished;
     bool returningToTitle;
     bool initialized;
@@ -255,6 +258,12 @@ public sealed class GameMultiplayerController : MonoBehaviour
             nextPlayerSendTime = now + PlayerSendInterval;
         }
 
+        if (reportNotificationPending && !reportCompleted &&
+            now >= nextReportNotificationTime)
+        {
+            SendPendingReportNotification();
+        }
+
         if (session.IsHost)
         {
             if (now >= nextWorldSendTime)
@@ -371,8 +380,25 @@ public sealed class GameMultiplayerController : MonoBehaviour
         {
             return false;
         }
-        instance.session.SendGameCommand("REPORT");
-        return true;
+
+        if (instance.reportCompleted)
+        {
+            return true;
+        }
+
+        instance.reportNotificationPending = true;
+        return instance.SendPendingReportNotification();
+    }
+
+    bool SendPendingReportNotification()
+    {
+        bool submitted = session.SendGameCommand("REPORT");
+        nextReportNotificationTime = Time.unscaledTime + ReportNotificationRetryInterval;
+        if (reportCompleted)
+        {
+            reportNotificationPending = false;
+        }
+        return submitted;
     }
 
     public static bool TryNotifyReporterSituationShared()
@@ -506,6 +532,10 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 break;
             case "REPORT_STATE":
                 reportCompleted = fields.Length == 2 && fields[1] == "1";
+                if (reportCompleted)
+                {
+                    reportNotificationPending = false;
+                }
                 break;
             case "COMMUNICATION_STATE":
                 ApplyCommunicationState(fields);
@@ -534,14 +564,15 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return;
         }
 
-        Vector3 validationOrigin = senderTransform.position;
+        // A remote clone is initially created at this peer's own spawn point. In a
+        // role-based scenario that point can legitimately be far away from the
+        // sender's spawn point, so the first authoritative state must establish the
+        // validation origin. Apply the step limit only after that initial state.
         if (senderId != session.LocalPeerId &&
-            remotePlayers.TryGetValue(senderId, out RemotePlayer remote) && remote.HasState)
-        {
-            validationOrigin = remote.TargetPosition;
-        }
-        if (senderId != session.LocalPeerId &&
-            (position - validationOrigin).sqrMagnitude > MaximumPlayerStep * MaximumPlayerStep)
+            remotePlayers.TryGetValue(senderId, out RemotePlayer remote) &&
+            remote.HasState &&
+            (position - remote.TargetPosition).sqrMagnitude >
+            MaximumPlayerStep * MaximumPlayerStep)
         {
             return;
         }
@@ -723,13 +754,16 @@ public sealed class GameMultiplayerController : MonoBehaviour
     void HandleReportCommand(string senderId)
     {
         if (session.GetRole(senderId) != TitleSceneController.TrainingRole.Report ||
-            reportCompleted ||
             !TrainingCommunicationState.IsReporterSituationShared)
         {
             return;
         }
 
         reportCompleted = true;
+        if (senderId == session.LocalPeerId)
+        {
+            reportNotificationPending = false;
+        }
         session.BroadcastGameState(session.LocalPeerId, "REPORT_STATE|1");
     }
 
@@ -899,6 +933,10 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
 
         reportCompleted = fields[2] == "1";
+        if (reportCompleted)
+        {
+            reportNotificationPending = false;
+        }
         trainingFinished |= fields[3] == "1";
 
         for (int i = 4; i < fields.Length; i++)

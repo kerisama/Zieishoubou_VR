@@ -492,11 +492,28 @@ public sealed class ScenarioSceneCatalog
 
     public static GameObject FindPlayerObject(Scene scene)
     {
+        // Prefer the authored local-player root. Remote multiplayer avatars are
+        // cloned from this object and still contain a disabled PlayerMovement,
+        // so a component-first search can otherwise return a RemotePlayer_* clone.
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            if (root.name == "Player" && root.GetComponent<RectTransform>() == null)
+            {
+                return root;
+            }
+        }
+
         foreach (PlayerMovement movement in
                  UnityEngine.Object.FindObjectsByType<PlayerMovement>(
                      FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (movement.gameObject.scene != scene)
+            {
+                continue;
+            }
+
+            Transform hierarchyRoot = movement.transform.root;
+            if (hierarchyRoot.name.StartsWith("RemotePlayer_", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -509,13 +526,6 @@ public sealed class ScenarioSceneCatalog
             return current.gameObject;
         }
 
-        foreach (GameObject root in scene.GetRootGameObjects())
-        {
-            if (root.name == "Player" && root.GetComponent<RectTransform>() == null)
-            {
-                return root;
-            }
-        }
         return FindNamedObject(scene, "Player");
     }
 }

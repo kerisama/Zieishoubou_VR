@@ -24422,7 +24422,6 @@ Transform:
   - {fileID: 994735930}
   - {fileID: 724883483}
   - {fileID: 754785514}
-  - {fileID: 4120241557134993614}
   - {fileID: 26069540}
   - {fileID: 2068182654}
   - {fileID: 1410553791}
@@ -146578,7 +146577,7 @@ PrefabInstance:
   serializedVersion: 2
   m_Modification:
     serializedVersion: 3
-    m_TransformParent: {fileID: 379625045}
+    m_TransformParent: {fileID: 0}
     m_Modifications:
     - target: {fileID: 368374379858309194, guid: 5ac952a0f7391304486dada2126e6542, type: 3}
       propertyPath: m_LocalPosition.x
@@ -146654,3 +146653,4 @@ SceneRoots:
   - {fileID: 470891928}
   - {fileID: 1977479758}
   - {fileID: 379625045}
+  - {fileID: 4120241557134993614}

@@ -63,19 +63,170 @@ internal sealed class LanRoomService : IDisposable
 
     sealed class HostPeer
     {
-        public HostPeer(string id, string displayName, TcpClient client, StreamWriter writer)
+        public HostPeer(string id, string displayName, TcpClient client)
         {
             Id = id;
             DisplayName = displayName;
             Client = client;
-            Writer = writer;
         }
 
         public string Id { get; }
         public string DisplayName { get; set; }
         public TcpClient Client { get; }
-        public StreamWriter Writer { get; }
+        public OutboundMessageQueue Sender { get; set; }
         public readonly object SendGate = new object();
+    }
+
+    /// <summary>
+    /// TCP writes are serialized on a connection-owned worker so gameplay never waits for
+    /// a slow socket. The bounded FIFO preserves protocol order and prevents unbounded
+    /// memory growth when a peer stops receiving.
+    /// </summary>
+    sealed class OutboundMessageQueue
+    {
+        const int MaxQueuedMessages = 256;
+        const int MaxBatchSize = 32;
+
+        readonly object gate = new object();
+        readonly Queue<string> messages = new Queue<string>();
+        readonly AutoResetEvent messageAvailable = new AutoResetEvent(false);
+        readonly TcpClient client;
+        readonly StreamWriter writer;
+
+        bool accepting = true;
+        bool abortRequested;
+
+        public OutboundMessageQueue(TcpClient client, StreamWriter writer, string threadName)
+        {
+            this.client = client;
+            this.writer = writer;
+            this.writer.AutoFlush = false;
+            StartBackgroundThread(threadName, SendLoop);
+        }
+
+        public bool TryEnqueue(string message)
+        {
+            if (string.IsNullOrEmpty(message))
+            {
+                return false;
+            }
+
+            lock (gate)
+            {
+                if (!accepting || abortRequested || messages.Count >= MaxQueuedMessages)
+                {
+                    return false;
+                }
+
+                messages.Enqueue(message);
+            }
+
+            messageAvailable.Set();
+            return true;
+        }
+
+        public void Complete(string finalMessage)
+        {
+            lock (gate)
+            {
+                if (!accepting || abortRequested)
+                {
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(finalMessage))
+                {
+                    if (messages.Count >= MaxQueuedMessages)
+                    {
+                        messages.Clear();
+                    }
+                    messages.Enqueue(finalMessage);
+                }
+                accepting = false;
+            }
+
+            messageAvailable.Set();
+        }
+
+        public void Abort()
+        {
+            lock (gate)
+            {
+                abortRequested = true;
+                accepting = false;
+                messages.Clear();
+            }
+
+            CloseTcpClient(client);
+            messageAvailable.Set();
+        }
+
+        void SendLoop()
+        {
+            var batch = new string[MaxBatchSize];
+            try
+            {
+                while (true)
+                {
+                    messageAvailable.WaitOne();
+
+                    while (true)
+                    {
+                        int count = 0;
+                        bool stopAfterBatch;
+                        lock (gate)
+                        {
+                            if (abortRequested)
+                            {
+                                return;
+                            }
+
+                            while (count < batch.Length && messages.Count > 0)
+                            {
+                                batch[count++] = messages.Dequeue();
+                            }
+                            stopAfterBatch = !accepting && messages.Count == 0;
+                        }
+
+                        if (count == 0)
+                        {
+                            if (stopAfterBatch)
+                            {
+                                return;
+                            }
+                            break;
+                        }
+
+                        for (int i = 0; i < count; i++)
+                        {
+                            writer.WriteLine(batch[i]);
+                            batch[i] = null;
+                        }
+                        writer.Flush();
+
+                        if (stopAfterBatch)
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
+            catch (Exception exception) when (
+                exception is IOException ||
+                exception is ObjectDisposedException ||
+                exception is SocketException)
+            {
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    accepting = false;
+                    messages.Clear();
+                }
+                CloseTcpClient(client);
+            }
+        }
     }
 
     sealed class QueuedCallback
@@ -96,7 +247,6 @@ internal sealed class LanRoomService : IDisposable
 
     readonly object stateGate = new object();
     readonly object callbackGate = new object();
-    readonly object clientSendGate = new object();
     readonly Dictionary<string, RoomInfo> discoveredRooms = new Dictionary<string, RoomInfo>();
     readonly List<HostPeer> hostPeers = new List<HostPeer>();
     readonly Queue<QueuedCallback> callbacks = new Queue<QueuedCallback>();
@@ -119,7 +269,7 @@ internal sealed class LanRoomService : IDisposable
     TcpListener hostListener;
     UdpClient discoveryClient;
     TcpClient joinedClient;
-    StreamWriter joinedWriter;
+    OutboundMessageQueue joinedSender;
 
     public event Action RoomsChanged;
     public event Action MembersChanged;
@@ -472,18 +622,18 @@ internal sealed class LanRoomService : IDisposable
     /// </summary>
     public bool SendSessionMessageToHost(string payload)
     {
-        StreamWriter writer;
+        OutboundMessageQueue sender;
         lock (stateGate)
         {
-            if (!clientActive || !sessionActive || joinedWriter == null)
+            if (!clientActive || !sessionActive || joinedSender == null)
             {
                 return false;
             }
 
-            writer = joinedWriter;
+            sender = joinedSender;
         }
 
-        bool sent = TrySend(writer, clientSendGate, BuildMessage("DATA", Encode(payload)));
+        bool sent = sender.TryEnqueue(BuildMessage("DATA", Encode(payload)));
         if (!sent)
         {
             TcpClient client;
@@ -572,6 +722,7 @@ internal sealed class LanRoomService : IDisposable
         TcpListener listener;
         UdpClient receiver;
         TcpClient client;
+        OutboundMessageQueue sender;
         HostPeer[] peers;
         string closingRoomId;
         bool wasHosting;
@@ -590,6 +741,7 @@ internal sealed class LanRoomService : IDisposable
             receiver = discoveryClient;
             discoveryClient = null;
             client = joinedClient;
+            sender = joinedSender;
             peers = hostPeers.ToArray();
             closingRoomId = hostedRoomId;
         }
@@ -602,16 +754,16 @@ internal sealed class LanRoomService : IDisposable
             string closedMessage = BuildMessage("CLOSED", Encode("Hostが募集を終了しました。"));
             for (int i = 0; i < peers.Length; i++)
             {
-                TrySend(peers[i], closedMessage);
+                lock (peers[i].SendGate)
+                {
+                    peers[i].Sender?.Complete(closedMessage);
+                }
             }
         }
 
-        if (wasClient && client != null)
+        if (wasClient && sender != null)
         {
-            lock (clientSendGate)
-            {
-                TrySend(client, BuildMessage("LEAVE"));
-            }
+            sender.Complete(BuildMessage("LEAVE"));
         }
 
         lock (stateGate)
@@ -621,7 +773,7 @@ internal sealed class LanRoomService : IDisposable
             clientActive = false;
             sessionActive = false;
             joinedClient = null;
-            joinedWriter = null;
+            joinedSender = null;
             hostPeers.Clear();
             hostedRoomId = string.Empty;
             hostedRoomName = string.Empty;
@@ -632,10 +784,16 @@ internal sealed class LanRoomService : IDisposable
             discoveredRooms.Clear();
         }
 
-        CloseTcpClient(client);
+        if (sender == null)
+        {
+            CloseTcpClient(client);
+        }
         for (int i = 0; i < peers.Length; i++)
         {
-            CloseTcpClient(peers[i].Client);
+            if (peers[i].Sender == null)
+            {
+                CloseTcpClient(peers[i].Client);
+            }
         }
 
         if (!string.IsNullOrEmpty(closingRoomId))
@@ -728,7 +886,7 @@ internal sealed class LanRoomService : IDisposable
             string rejection = string.Empty;
             string acceptedRoomId = string.Empty;
             string acceptedRoomName = string.Empty;
-            peer = new HostPeer(requestedId, string.Empty, client, writer);
+            peer = new HostPeer(requestedId, string.Empty, client);
 
             // peerを一覧へ登録する前からSendGateを保持する。これにより、
             // stateGate内でブロッキング送信せずにACCEPT→STARTの順序を保証できる。
@@ -768,12 +926,19 @@ internal sealed class LanRoomService : IDisposable
                     return;
                 }
 
-                writer.WriteLine(BuildMessage(
-                    "ACCEPT",
-                    acceptedRoomId,
-                    Encode(acceptedRoomName),
-                    LocalPeerId,
-                    Encode(peer.DisplayName)));
+                peer.Sender = new OutboundMessageQueue(
+                    client,
+                    writer,
+                    "LAN Room Send " + peer.Id);
+                if (!peer.Sender.TryEnqueue(BuildMessage(
+                        "ACCEPT",
+                        acceptedRoomId,
+                        Encode(acceptedRoomName),
+                        LocalPeerId,
+                        Encode(peer.DisplayName))))
+                {
+                    throw new IOException("Could not queue the peer acceptance response.");
+                }
             }
 
             string acceptedName = peer.DisplayName;
@@ -830,6 +995,7 @@ internal sealed class LanRoomService : IDisposable
                 }
             }
 
+            peer?.Sender?.Abort();
             CloseTcpClient(client);
             if (removed)
             {
@@ -1004,6 +1170,7 @@ internal sealed class LanRoomService : IDisposable
     void ClientLoop(int workerGeneration, RoomInfo room, string displayName, string clientId)
     {
         TcpClient client = null;
+        OutboundMessageQueue sender = null;
         bool accepted = false;
         bool started = false;
         string failureMessage = string.Empty;
@@ -1042,17 +1209,8 @@ internal sealed class LanRoomService : IDisposable
                 AutoFlush = true
             };
 
-            lock (stateGate)
-            {
-                if (workerGeneration == generation && clientActive)
-                {
-                    joinedWriter = writer;
-                }
-            }
-
-            if (!TrySend(
+            if (!TrySendImmediate(
                     writer,
-                    clientSendGate,
                     BuildMessage("JOIN", clientId, Encode(displayName))))
             {
                 failureMessage = "Hostへ参加情報を送信できませんでした。";
@@ -1073,13 +1231,22 @@ internal sealed class LanRoomService : IDisposable
             string acceptedRoomName = NormalizeName(Decode(acceptedFields[4]), room.Name);
             string acceptedHostId = NormalizePeerId(acceptedFields[5]);
             string acceptedDisplayName = NormalizeName(Decode(acceptedFields[6]), displayName);
+            sender = new OutboundMessageQueue(client, writer, "LAN Room Client Send");
+            bool senderInstalled = false;
             lock (stateGate)
             {
                 if (workerGeneration == generation && clientActive)
                 {
                     hostPeerId = acceptedHostId;
                     localDisplayName = acceptedDisplayName;
+                    joinedSender = sender;
+                    senderInstalled = true;
                 }
+            }
+            if (!senderInstalled)
+            {
+                sender.Abort();
+                return;
             }
             Enqueue(workerGeneration, () =>
             {
@@ -1155,11 +1322,12 @@ internal sealed class LanRoomService : IDisposable
                     if (joinedClient == client)
                     {
                         joinedClient = null;
-                        joinedWriter = null;
+                        joinedSender = null;
                     }
                 }
             }
 
+            sender?.Abort();
             CloseTcpClient(client);
             if (stillCurrent)
             {
@@ -1428,13 +1596,18 @@ internal sealed class LanRoomService : IDisposable
 
     static bool TrySend(HostPeer peer, string message)
     {
+        lock (peer.SendGate)
+        {
+            return peer.Sender != null && peer.Sender.TryEnqueue(message);
+        }
+    }
+
+    static bool TrySendImmediate(StreamWriter writer, string message)
+    {
         try
         {
-            lock (peer.SendGate)
-            {
-                peer.Writer.WriteLine(message);
-                peer.Writer.Flush();
-            }
+            writer.WriteLine(message);
+            writer.Flush();
             return true;
         }
         catch (Exception exception) when (
@@ -1443,46 +1616,6 @@ internal sealed class LanRoomService : IDisposable
             exception is SocketException)
         {
             return false;
-        }
-    }
-
-    static bool TrySend(StreamWriter writer, object sendGate, string message)
-    {
-        try
-        {
-            lock (sendGate)
-            {
-                writer.WriteLine(message);
-                writer.Flush();
-            }
-            return true;
-        }
-        catch (Exception exception) when (
-            exception is IOException ||
-            exception is ObjectDisposedException ||
-            exception is SocketException)
-        {
-            return false;
-        }
-    }
-
-    static void TrySend(TcpClient client, string message)
-    {
-        try
-        {
-            if (client?.Connected == true)
-            {
-                byte[] payload = new UTF8Encoding(false).GetBytes(message + "\n");
-                NetworkStream stream = client.GetStream();
-                stream.Write(payload, 0, payload.Length);
-                stream.Flush();
-            }
-        }
-        catch (Exception exception) when (
-            exception is IOException ||
-            exception is ObjectDisposedException ||
-            exception is SocketException)
-        {
         }
     }
 
