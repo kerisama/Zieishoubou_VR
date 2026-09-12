@@ -17,6 +17,10 @@ public sealed class GameSceneUIController : MonoBehaviour
 {
     const string GameSceneName = "Game";
     const string DefaultTitleSceneName = "Title";
+    const float TrainingTextScale = 0.25f;
+    const float ResultTextScale = 0.7f;
+    const float ResultScrollbarWidth = 28f;
+    const float ResultScrollbarSpacing = 12f;
 
     [SerializeField] string titleSceneName = DefaultTitleSceneName;
     [SerializeField, Min(0.1f)] float exitArrivalDistance = 2.5f;
@@ -214,7 +218,9 @@ public sealed class GameSceneUIController : MonoBehaviour
         }
 
         ConfigurePracticeTodoLayout();
+        ConfigureTrainingTextSize();
         ConfigureResultLayout();
+        ConfigureResultTextSize();
 
         Canvas canvas = practicePanel.GetComponentInParent<Canvas>(true);
         if (canvas != null)
@@ -298,6 +304,33 @@ public sealed class GameSceneUIController : MonoBehaviour
         toDoText.enableAutoSizing = true;
         toDoText.fontSizeMin = 34f;
         toDoText.fontSizeMax = 100f;
+    }
+
+    void ConfigureTrainingTextSize()
+    {
+        ScaleTextInPanel(practicePanel, TrainingTextScale);
+        ScaleTextInPanel(reconPanel, TrainingTextScale);
+    }
+
+    void ConfigureResultTextSize()
+    {
+        ScaleTextInPanel(resultPanel, ResultTextScale);
+    }
+
+    static void ScaleTextInPanel(GameObject panel, float scale)
+    {
+        if (panel == null)
+        {
+            return;
+        }
+
+        TMP_Text[] texts = panel.GetComponentsInChildren<TMP_Text>(true);
+        foreach (TMP_Text text in texts)
+        {
+            text.fontSize *= scale;
+            text.fontSizeMin *= scale;
+            text.fontSizeMax *= scale;
+        }
     }
 
     void Update()
@@ -1158,7 +1191,9 @@ public sealed class GameSceneUIController : MonoBehaviour
         viewportRect.anchorMin = Vector2.zero;
         viewportRect.anchorMax = Vector2.one;
         viewportRect.offsetMin = Vector2.zero;
-        viewportRect.offsetMax = Vector2.zero;
+        viewportRect.offsetMax = new Vector2(
+            -(ResultScrollbarWidth + ResultScrollbarSpacing),
+            0f);
 
         GameObject contentObject = new GameObject(
             "Content",
@@ -1218,6 +1253,68 @@ public sealed class GameSceneUIController : MonoBehaviour
         scrollRect.movementType = ScrollRect.MovementType.Clamped;
         scrollRect.inertia = true;
         scrollRect.scrollSensitivity = 55f;
+        scrollRect.verticalScrollbar = CreateResultScrollbar(scrollRectTransform);
+        scrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+    }
+
+    static Scrollbar CreateResultScrollbar(RectTransform parent)
+    {
+        GameObject scrollbarObject = new GameObject(
+            "VerticalScrollbar",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image),
+            typeof(Scrollbar));
+        scrollbarObject.layer = parent.gameObject.layer;
+
+        RectTransform scrollbarRect = scrollbarObject.GetComponent<RectTransform>();
+        scrollbarRect.SetParent(parent, false);
+        scrollbarRect.anchorMin = new Vector2(1f, 0f);
+        scrollbarRect.anchorMax = Vector2.one;
+        scrollbarRect.pivot = new Vector2(1f, 0.5f);
+        scrollbarRect.anchoredPosition = Vector2.zero;
+        scrollbarRect.sizeDelta = new Vector2(ResultScrollbarWidth, 0f);
+
+        Image background = scrollbarObject.GetComponent<Image>();
+        background.color = new Color(0.08f, 0.1f, 0.13f, 0.8f);
+
+        GameObject slidingAreaObject = new GameObject(
+            "Sliding Area",
+            typeof(RectTransform));
+        slidingAreaObject.layer = scrollbarObject.layer;
+        RectTransform slidingArea = slidingAreaObject.GetComponent<RectTransform>();
+        slidingArea.SetParent(scrollbarRect, false);
+        slidingArea.anchorMin = Vector2.zero;
+        slidingArea.anchorMax = Vector2.one;
+        slidingArea.offsetMin = new Vector2(4f, 4f);
+        slidingArea.offsetMax = new Vector2(-4f, -4f);
+
+        GameObject handleObject = new GameObject(
+            "Handle",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image));
+        handleObject.layer = scrollbarObject.layer;
+        RectTransform handleRect = handleObject.GetComponent<RectTransform>();
+        handleRect.SetParent(slidingArea, false);
+        handleRect.anchorMin = Vector2.zero;
+        handleRect.anchorMax = Vector2.one;
+        handleRect.offsetMin = Vector2.zero;
+        handleRect.offsetMax = Vector2.zero;
+
+        Image handleImage = handleObject.GetComponent<Image>();
+        handleImage.color = new Color(0.78f, 0.84f, 0.9f, 0.95f);
+
+        Scrollbar scrollbar = scrollbarObject.GetComponent<Scrollbar>();
+        scrollbar.handleRect = handleRect;
+        scrollbar.targetGraphic = handleImage;
+        scrollbar.direction = Scrollbar.Direction.BottomToTop;
+        scrollbar.numberOfSteps = 0;
+
+        Navigation navigation = scrollbar.navigation;
+        navigation.mode = Navigation.Mode.None;
+        scrollbar.navigation = navigation;
+        return scrollbar;
     }
 
     void RefreshResultLayout()
@@ -1257,7 +1354,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         bool includeDisclaimer)
     {
         var builder = new StringBuilder();
-        builder.Append("<size=54><b>")
+        builder.Append("<size=37.8><b>")
             .Append(section.DisplayName)
             .Append("　");
         if (section.IsScored)
@@ -1286,7 +1383,7 @@ public sealed class GameSceneUIController : MonoBehaviour
 
             if (!string.IsNullOrEmpty(criterion.Detail))
             {
-                builder.Append(" <size=32><color=#B8C1CC>（")
+                builder.Append(" <size=22.4><color=#B8C1CC>（")
                     .Append(criterion.Detail)
                     .Append("）</color></size>");
             }
@@ -1295,7 +1392,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         if (includeDisclaimer)
         {
             builder.Append(
-                "\n\n<size=30><color=#B8C1CC>" +
+                "\n\n<size=21><color=#B8C1CC>" +
                 "基準参照：広島市 自衛消防訓練資料／東京消防庁 防火管理体制指導マニュアル・行動チェック表\n" +
                 "「？」は現在の操作では判定できないため得点分母から除外。「－」は今回の状況では対象外。\n" +
                 "※配点・時間閾値は本シミュレーション用で、公的な合否判定や法定訓練の代替ではありません。" +
