@@ -417,39 +417,15 @@ public static class ScenarioFileSystem
     const int OfnOverwritePrompt = 0x00000002;
     const int OfnNoChangeDir = 0x00000008;
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    sealed class OpenFileName
-    {
-        public int structSize;
-        public IntPtr owner;
-        public IntPtr instance;
-        public string filter;
-        public string customFilter;
-        public int maxCustomFilter;
-        public int filterIndex;
-        public StringBuilder file;
-        public int maxFile;
-        public StringBuilder fileTitle;
-        public int maxFileTitle;
-        public string initialDirectory;
-        public string title;
-        public int flags;
-        public short fileOffset;
-        public short fileExtension;
-        public string defaultExtension;
-        public IntPtr customData;
-        public IntPtr hook;
-        public string templateName;
-        public IntPtr reserved;
-        public int reservedValue;
-        public int flagsEx;
-    }
+    const int MaxPathChars = 4096;
 
-    [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool GetOpenFileName([In, Out] OpenFileName openFileName);
+    [DllImport("comdlg32.dll", EntryPoint = "GetOpenFileNameW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool GetOpenFileNameW(IntPtr openFileName);
 
-    [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool GetSaveFileName([In, Out] OpenFileName openFileName);
+    [DllImport("comdlg32.dll", EntryPoint = "GetSaveFileNameW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool GetSaveFileNameW(IntPtr openFileName);
 
     [DllImport("comdlg32.dll")]
     static extern int CommDlgExtendedError();
@@ -458,19 +434,19 @@ public static class ScenarioFileSystem
     static extern IntPtr GetActiveWindow();
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool SetForegroundWindow(IntPtr window);
 
     /// <summary>
-    /// コモンダイアログはシェル拡張を読み込むため、Unity のメインスレッドのスタックでは足りず
-    /// StackOverflowException になる。8MB 確保した専用スレッドを使う。
+    /// エクスプローラー形式のダイアログはシェル拡張を読み込むため、STA かつ
+    /// 十分なスタックを持つ専用スレッドから呼ぶ。
     /// </summary>
     const int DialogThreadStackSize = 8 * 1024 * 1024;
 
     static readonly object DialogGate = new object();
 
     /// <summary>
-    /// OS のファイル選択ウィンドウを、STA かつ十分なスタックを持つ専用スレッドから開く。
-    /// メインスレッドから直接 comdlg32 を呼ぶとビルド版で落ちるため。
+    /// OS のファイル選択ウィンドウを専用スレッドから開く。
     /// </summary>
     static string ShowWindowsDialog(bool save, string directory, string defaultName)
     {
@@ -535,36 +511,145 @@ public static class ScenarioFileSystem
         }
     }
 
+    /// <summary>
+    /// OPENFILENAMEW をアンマネージドメモリ上へ自前で組み立てて呼び出す。
+    /// StringBuilder を含むクラスをそのまま渡すと、Mono がレイアウトを計算できず
+    /// StackOverflowException になるため、ランタイムのマーシャラーを一切通さない。
+    /// </summary>
     static string InvokeCommonDialog(bool save, string directory, string defaultName)
     {
-        OpenFileName dialog = new OpenFileName
-        {
-            file = new StringBuilder(defaultName ?? string.Empty, 4096),
-            maxFile = 4096,
-            filter = FileFilter,
-            filterIndex = 1,
-            initialDirectory = directory,
-            title = save ? "シナリオを保存" : "シナリオを読み込む",
-            defaultExtension = JsonExtension,
-            flags = OfnExplorer | OfnPathMustExist | OfnNoChangeDir |
-                    (save ? OfnOverwritePrompt : OfnFileMustExist)
-        };
-        // owner はメインスレッドのウィンドウなので渡さない。
-        // メインスレッドは Join で停止しており、モーダル化のメッセージ送信で固まるため。
-        dialog.structSize = Marshal.SizeOf(dialog);
-        bool accepted = save ? GetSaveFileName(dialog) : GetOpenFileName(dialog);
-        if (accepted)
-        {
-            return dialog.file.ToString();
-        }
+        int pointerSize = IntPtr.Size;
+        int cursor = 0;
+        int structSizeOffset = ReserveField(ref cursor, 4, 4);
+        ReserveField(ref cursor, pointerSize, pointerSize);              // hwndOwner
+        ReserveField(ref cursor, pointerSize, pointerSize);              // hInstance
+        int filterOffset = ReserveField(ref cursor, pointerSize, pointerSize);
+        ReserveField(ref cursor, pointerSize, pointerSize);              // lpstrCustomFilter
+        ReserveField(ref cursor, 4, 4);                                  // nMaxCustFilter
+        int filterIndexOffset = ReserveField(ref cursor, 4, 4);
+        int fileOffset = ReserveField(ref cursor, pointerSize, pointerSize);
+        int maxFileOffset = ReserveField(ref cursor, 4, 4);
+        ReserveField(ref cursor, pointerSize, pointerSize);              // lpstrFileTitle
+        ReserveField(ref cursor, 4, 4);                                  // nMaxFileTitle
+        int initialDirectoryOffset = ReserveField(ref cursor, pointerSize, pointerSize);
+        int titleOffset = ReserveField(ref cursor, pointerSize, pointerSize);
+        int flagsOffset = ReserveField(ref cursor, 4, 4);
+        ReserveField(ref cursor, 2, 2);                                  // nFileOffset
+        ReserveField(ref cursor, 2, 2);                                  // nFileExtension
+        int defaultExtensionOffset = ReserveField(ref cursor, pointerSize, pointerSize);
+        ReserveField(ref cursor, pointerSize, pointerSize);              // lCustData
+        ReserveField(ref cursor, pointerSize, pointerSize);              // lpfnHook
+        ReserveField(ref cursor, pointerSize, pointerSize);              // lpTemplateName
+        ReserveField(ref cursor, pointerSize, pointerSize);              // pvReserved
+        ReserveField(ref cursor, 4, 4);                                  // dwReserved
+        ReserveField(ref cursor, 4, 4);                                  // FlagsEx
+        int structSize = AlignOffset(cursor, pointerSize);
 
-        // 0 はユーザーによるキャンセル。それ以外は失敗。
-        int dialogError = CommDlgExtendedError();
-        if (dialogError != 0)
+        int flags = OfnExplorer | OfnPathMustExist | OfnNoChangeDir |
+                    (save ? OfnOverwritePrompt : OfnFileMustExist);
+
+        IntPtr dialog = IntPtr.Zero;
+        IntPtr fileBuffer = IntPtr.Zero;
+        IntPtr filterBuffer = IntPtr.Zero;
+        IntPtr directoryBuffer = IntPtr.Zero;
+        IntPtr titleBuffer = IntPtr.Zero;
+        IntPtr extensionBuffer = IntPtr.Zero;
+
+        try
         {
-            Debug.LogError("ファイル選択ウィンドウでエラーが発生しました (コード " + dialogError + ")。");
+            dialog = Marshal.AllocHGlobal(structSize);
+            for (int index = 0; index < structSize; index++)
+            {
+                Marshal.WriteByte(dialog, index, 0);
+            }
+
+            fileBuffer = Marshal.AllocHGlobal(MaxPathChars * 2);
+            WriteUnicodeBuffer(fileBuffer, defaultName ?? string.Empty, MaxPathChars);
+
+            // フィルターは区切りに null を含む文字列なので、1文字ずつそのまま書き込む。
+            filterBuffer = AllocateUnicode(FileFilter);
+            directoryBuffer = AllocateUnicode(directory ?? string.Empty);
+            titleBuffer = AllocateUnicode(save ? "シナリオを保存" : "シナリオを読み込む");
+            extensionBuffer = AllocateUnicode(JsonExtension);
+
+            Marshal.WriteInt32(dialog, structSizeOffset, structSize);
+            Marshal.WriteIntPtr(dialog, filterOffset, filterBuffer);
+            Marshal.WriteInt32(dialog, filterIndexOffset, 1);
+            Marshal.WriteIntPtr(dialog, fileOffset, fileBuffer);
+            Marshal.WriteInt32(dialog, maxFileOffset, MaxPathChars);
+            Marshal.WriteIntPtr(dialog, initialDirectoryOffset, directoryBuffer);
+            Marshal.WriteIntPtr(dialog, titleOffset, titleBuffer);
+            Marshal.WriteInt32(dialog, flagsOffset, flags);
+            Marshal.WriteIntPtr(dialog, defaultExtensionOffset, extensionBuffer);
+
+            // hwndOwner は渡さない。メインスレッドは Join で停止しているため、
+            // そのウィンドウをオーナーにするとモーダル化のメッセージ送信で固まる。
+            bool accepted = save ? GetSaveFileNameW(dialog) : GetOpenFileNameW(dialog);
+            if (accepted)
+            {
+                return Marshal.PtrToStringUni(fileBuffer) ?? string.Empty;
+            }
+
+            // 0 はユーザーによるキャンセル。それ以外は失敗。
+            int dialogError = CommDlgExtendedError();
+            if (dialogError != 0)
+            {
+                Debug.LogError("ファイル選択ウィンドウでエラーが発生しました (コード " + dialogError + ")。");
+            }
+            return string.Empty;
         }
-        return string.Empty;
+        finally
+        {
+            FreeIfAllocated(dialog);
+            FreeIfAllocated(fileBuffer);
+            FreeIfAllocated(filterBuffer);
+            FreeIfAllocated(directoryBuffer);
+            FreeIfAllocated(titleBuffer);
+            FreeIfAllocated(extensionBuffer);
+        }
+    }
+
+    static int AlignOffset(int offset, int alignment)
+    {
+        int remainder = offset % alignment;
+        return remainder == 0 ? offset : offset + (alignment - remainder);
+    }
+
+    static int ReserveField(ref int cursor, int size, int alignment)
+    {
+        cursor = AlignOffset(cursor, alignment);
+        int fieldOffset = cursor;
+        cursor += size;
+        return fieldOffset;
+    }
+
+    static IntPtr AllocateUnicode(string value)
+    {
+        IntPtr buffer = Marshal.AllocHGlobal((value.Length + 1) * 2);
+        WriteUnicodeBuffer(buffer, value, value.Length + 1);
+        return buffer;
+    }
+
+    static void WriteUnicodeBuffer(IntPtr buffer, string value, int capacityChars)
+    {
+        int length = Mathf.Min(value.Length, capacityChars - 1);
+        for (int index = 0; index < length; index++)
+        {
+            // サロゲートなど 0x7FFF を超える符号単位もビット列のまま書き込む。
+            Marshal.WriteInt16(buffer, index * 2, unchecked((short)value[index]));
+        }
+        for (int index = length; index < capacityChars; index++)
+        {
+            Marshal.WriteInt16(buffer, index * 2, 0);
+        }
+    }
+
+    static void FreeIfAllocated(IntPtr buffer)
+    {
+        if (buffer != IntPtr.Zero)
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
     }
 #endif
 }
