@@ -108,11 +108,88 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// 指定した段階の再生を開始する。開始できる段階でなければ false。
+    /// マルチプレイでは Host がこの結果を権威として全員へ配信する。
+    /// </summary>
+    public bool BeginPhase(OperationPhase requestedPhase)
+    {
+        switch (requestedPhase)
+        {
+            case OperationPhase.AimingHose:
+                return BeginHoseAim();
+
+            case OperationPhase.PullingPin:
+                return BeginPinPull();
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// ネットワークで受け取った段階を適用する。段階ごとのクリップ位置は一意に決まるので、
+    /// 再生中の段階は各端末が同じ尺で進める。既に同じ段階なら進行中の補間を壊さない。
+    /// </summary>
+    public void ApplyNetworkPhase(OperationPhase networkPhase)
+    {
+        if (phase == networkPhase)
+        {
+            return;
+        }
+
+        switch (networkPhase)
+        {
+            case OperationPhase.AimingHose:
+                BeginSegment(
+                    0f,
+                    Mathf.Min(hoseAimEndTime, ClipEndTime),
+                    hoseAimDuration,
+                    OperationPhase.AimingHose);
+                break;
+
+            case OperationPhase.PullingPin:
+                BeginSegment(
+                    Mathf.Min(hoseAimEndTime, ClipEndTime),
+                    ClipEndTime,
+                    pinPullDuration,
+                    OperationPhase.PullingPin);
+                break;
+
+            case OperationPhase.HoseAimed:
+                SettleAt(Mathf.Min(hoseAimEndTime, ClipEndTime), OperationPhase.HoseAimed);
+                break;
+
+            case OperationPhase.ReadyToDischarge:
+                SettleAt(ClipEndTime, OperationPhase.ReadyToDischarge);
+                break;
+
+            default:
+                ResetToStowed();
+                break;
+        }
+    }
+
     public void ResetToStowed()
     {
         phase = OperationPhase.Stowed;
         currentClipTime = 0f;
         segmentElapsed = 0f;
+        SampleCurrentPose();
+    }
+
+    /// <summary>
+    /// 再生を伴わずに、段階の完了ポーズへ直接合わせる。
+    /// 途中参加や取りこぼしからの復帰に使う。
+    /// </summary>
+    void SettleAt(float clipTime, OperationPhase settledPhase)
+    {
+        segmentStartTime = Mathf.Max(0f, clipTime);
+        segmentEndTime = segmentStartTime;
+        segmentDuration = 0.01f;
+        segmentElapsed = 0f;
+        currentClipTime = segmentStartTime;
+        phase = settledPhase;
         SampleCurrentPose();
     }
 

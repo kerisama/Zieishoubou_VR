@@ -37,11 +37,13 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
     bool roleRejected;
     bool sawCustomerCommand;
     bool sawExtinguishCommand;
+    bool sawSprayCommand;
     bool sawReturnTitleState;
     int playerStateCount;
     int worldStateCount;
     int fireStateCount;
     int itemStateCount;
+    int sprayStateCount;
     float hardDeadline;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -574,17 +576,18 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
         {
             yield return WaitFor(
                 () => playerCommandSenders.Count == 3 && sawCustomerCommand &&
-                      sawExtinguishCommand,
+                      sawExtinguishCommand && sawSprayCommand,
                 20f,
-                "Host receipt of player/customer/extinguish commands");
+                "Host receipt of player/customer/extinguish/spray commands");
         }
         else
         {
             yield return WaitFor(
                 () => playerStateCount >= 3 && worldStateCount >= 3 &&
-                      fireStateCount >= 1 && itemStateCount >= 1,
+                      fireStateCount >= 1 && itemStateCount >= 1 &&
+                      sprayStateCount >= 1,
                 20f,
-                "Slave receipt of player/world/fire/item states");
+                "Slave receipt of player/world/fire/item/spray states");
         }
         if (failed)
         {
@@ -592,7 +595,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
         }
         Log("GAME_STATE_SYNC_OK player=" + playerStateCount +
             " world=" + worldStateCount + " fire=" + fireStateCount +
-            " item=" + itemStateCount);
+            " item=" + itemStateCount + " spray=" + sprayStateCount);
 
         GameObject exit = null;
         try
@@ -732,6 +735,12 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
         }
         Log("EXTINGUISHER_PICKUP_OK");
 
+        yield return ExercisePreparationSync(controller, extinguisher);
+        if (failed)
+        {
+            yield break;
+        }
+
         FireExtinguishable fire = FindExtinguishableFire();
         if (fire == null)
         {
@@ -758,12 +767,66 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
                 Fail("extinguisher hit request could not be submitted");
                 yield break;
             }
+            // 噴射演出の配信は送信間隔で間引かれるので、放射中は毎回要求する。
+            if (!GameMultiplayerController.TrySubmitExtinguisherSpray(
+                    controller,
+                    extinguisher,
+                    fire.transform.position))
+            {
+                Fail("extinguisher spray effect could not be submitted");
+                yield break;
+            }
             yield return new WaitForSecondsRealtime(0.08f);
         }
         yield return WaitFor(() => fire.IsExtinguished, 10f, "authoritative fire extinguish");
         if (!failed)
         {
             Log("FIRE_EXTINGUISH_OK");
+        }
+    }
+
+    /// <summary>
+    /// ホース構えと安全ピン抜きがHost経由で確定し、消火器の実体へ反映されるかを確認する。
+    /// 段階が配信されないと他プレイヤーの画面で収納ポーズのままになる。
+    /// </summary>
+    IEnumerator ExercisePreparationSync(
+        PlayerExtinguisherController controller,
+        GameObject extinguisher)
+    {
+        ExtinguisherAnimationController animation =
+            extinguisher.GetComponentInChildren<ExtinguisherAnimationController>(true);
+        if (animation == null)
+        {
+            Fail("ExtinguisherAnimationController was not found on the extinguisher");
+            yield break;
+        }
+
+        if (!controller.TryAdvanceHeldExtinguisherPreparation())
+        {
+            Fail("hose aim request could not be submitted");
+            yield break;
+        }
+        yield return WaitFor(
+            () => animation.IsHoseAimed,
+            10f,
+            "networked hose aim");
+        if (failed)
+        {
+            yield break;
+        }
+
+        if (!controller.TryAdvanceHeldExtinguisherPreparation())
+        {
+            Fail("safety pin request could not be submitted");
+            yield break;
+        }
+        yield return WaitFor(
+            () => controller.IsReadyToDischarge,
+            10f,
+            "networked safety pin pull");
+        if (!failed)
+        {
+            Log("EXTINGUISHER_PREPARATION_OK");
         }
     }
 
@@ -1086,6 +1149,10 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
         {
             sawCustomerCommand = true;
         }
+        else if (command.StartsWith("SPRAY|", StringComparison.Ordinal))
+        {
+            sawSprayCommand = true;
+        }
         else if (command.StartsWith("EXTINGUISH|", StringComparison.Ordinal))
         {
             sawExtinguishCommand = true;
@@ -1117,6 +1184,10 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
         else if (state.StartsWith("ITEM|", StringComparison.Ordinal))
         {
             itemStateCount++;
+        }
+        else if (state.StartsWith("SPRAY|", StringComparison.Ordinal))
+        {
+            sprayStateCount++;
         }
         else if (state == "RETURN_TITLE")
         {

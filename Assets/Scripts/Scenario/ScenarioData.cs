@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -450,7 +451,91 @@ public static class ScenarioFileSystem
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool GetSaveFileName([In, Out] OpenFileName openFileName);
 
+    [DllImport("comdlg32.dll")]
+    static extern int CommDlgExtendedError();
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetActiveWindow();
+
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr window);
+
+    /// <summary>
+    /// コモンダイアログはシェル拡張を読み込むため、Unity のメインスレッドのスタックでは足りず
+    /// StackOverflowException になる。8MB 確保した専用スレッドを使う。
+    /// </summary>
+    const int DialogThreadStackSize = 8 * 1024 * 1024;
+
+    static readonly object DialogGate = new object();
+
+    /// <summary>
+    /// OS のファイル選択ウィンドウを、STA かつ十分なスタックを持つ専用スレッドから開く。
+    /// メインスレッドから直接 comdlg32 を呼ぶとビルド版で落ちるため。
+    /// </summary>
     static string ShowWindowsDialog(bool save, string directory, string defaultName)
+    {
+        // 連打などでダイアログが多重に開かないようにする。
+        if (!Monitor.TryEnter(DialogGate))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            // ダイアログを閉じた後にゲームウィンドウへフォーカスを戻すため、先に控えておく。
+            IntPtr gameWindow = GetActiveWindow();
+
+            string result = string.Empty;
+            Exception failure = null;
+
+            Thread worker = new Thread(
+                () =>
+                {
+                    try
+                    {
+                        result = InvokeCommonDialog(save, directory, defaultName);
+                    }
+                    catch (Exception exception)
+                    {
+                        failure = exception;
+                    }
+                },
+                DialogThreadStackSize);
+            worker.IsBackground = true;
+
+            try
+            {
+                // エクスプローラー形式のダイアログは STA でなければ動作しない。
+                worker.SetApartmentState(ApartmentState.STA);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("ファイル選択ウィンドウをSTAで開始できませんでした: " + exception.Message);
+            }
+
+            worker.Start();
+            worker.Join();
+
+            if (gameWindow != IntPtr.Zero)
+            {
+                SetForegroundWindow(gameWindow);
+            }
+
+            if (failure != null)
+            {
+                Debug.LogError("ファイル選択ウィンドウを開けませんでした: " + failure);
+                return string.Empty;
+            }
+
+            return result;
+        }
+        finally
+        {
+            Monitor.Exit(DialogGate);
+        }
+    }
+
+    static string InvokeCommonDialog(bool save, string directory, string defaultName)
     {
         OpenFileName dialog = new OpenFileName
         {
@@ -464,9 +549,22 @@ public static class ScenarioFileSystem
             flags = OfnExplorer | OfnPathMustExist | OfnNoChangeDir |
                     (save ? OfnOverwritePrompt : OfnFileMustExist)
         };
+        // owner はメインスレッドのウィンドウなので渡さない。
+        // メインスレッドは Join で停止しており、モーダル化のメッセージ送信で固まるため。
         dialog.structSize = Marshal.SizeOf(dialog);
         bool accepted = save ? GetSaveFileName(dialog) : GetOpenFileName(dialog);
-        return accepted ? dialog.file.ToString() : string.Empty;
+        if (accepted)
+        {
+            return dialog.file.ToString();
+        }
+
+        // 0 はユーザーによるキャンセル。それ以外は失敗。
+        int dialogError = CommDlgExtendedError();
+        if (dialogError != 0)
+        {
+            Debug.LogError("ファイル選択ウィンドウでエラーが発生しました (コード " + dialogError + ")。");
+        }
+        return string.Empty;
     }
 #endif
 }

@@ -48,6 +48,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         public GameObject Object;
         public Transform Transform;
         public Transform OriginalParent;
+        public ExtinguisherAnimationController Animation;
         public string OwnerId = string.Empty;
     }
 
@@ -57,6 +58,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
     const float WorldSendInterval = 0.1f;
     const float FireSendInterval = 0.2f;
     const float ItemSendInterval = 0.5f;
+    const float SpraySendInterval = 1f / 15f;
     const float CommunicationSendInterval = 0.5f;
     const float ReportNotificationRetryInterval = 0.5f;
     const float MaximumPlayerStep = 8f;
@@ -89,6 +91,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
     float nextWorldSendTime;
     float nextFireSendTime;
     float nextItemSendTime;
+    float nextSpraySendTime;
     float nextCommunicationSendTime;
     float nextReportNotificationTime;
     float hostStartedAt;
@@ -213,6 +216,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         nextWorldSendTime = Time.unscaledTime;
         nextFireSendTime = Time.unscaledTime;
         nextItemSendTime = Time.unscaledTime;
+        nextSpraySendTime = Time.unscaledTime;
         nextCommunicationSendTime = Time.unscaledTime;
         initialized = true;
 
@@ -292,6 +296,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
 
         InterpolateRemotePlayers();
+        TickRemoteSprayEffects();
         if (!session.IsHost)
         {
             InterpolateAgents();
@@ -353,6 +358,64 @@ public sealed class GameMultiplayerController : MonoBehaviour
         instance.session.SendGameCommand(
             "ITEM_DROP|" + EncodeField(itemId) + "|" +
             Vector(dropPosition) + "|" + QuaternionValue(dropRotation));
+        return true;
+    }
+
+    /// <summary>
+    /// ホース構え・安全ピン抜きの段階変更をHostへ要求する。
+    /// 段階はHostが確定してからITEM_ANIMで全員へ配信されるため、
+    /// 所有者の画面と他プレイヤーの画面で同じアニメーションが再生される。
+    /// </summary>
+    public static bool TryRequestExtinguisherPreparation(
+        PlayerExtinguisherController controller,
+        GameObject extinguisher,
+        ExtinguisherAnimationController.OperationPhase requestedPhase)
+    {
+        if (!IsActive || controller == null || extinguisher == null)
+        {
+            return false;
+        }
+
+        if (!instance.TryGetExtinguisherItemId(extinguisher, out string itemId))
+        {
+            return false;
+        }
+
+        instance.session.SendGameCommand(
+            "ITEM_ANIM|" + EncodeField(itemId) + "|" +
+            ((int)requestedPhase).ToString(Invariant));
+        return true;
+    }
+
+    /// <summary>
+    /// 放射の噴射演出を他プレイヤーへ配信する。毎フレーム呼ばれるので送信は間引く。
+    /// 所有者自身の画面は配信を待たずに描画済みなので、戻り値は演出の可否には使わない。
+    /// </summary>
+    public static bool TrySubmitExtinguisherSpray(
+        PlayerExtinguisherController controller,
+        GameObject extinguisher,
+        Vector3 endPoint)
+    {
+        if (!IsActive || controller == null || extinguisher == null ||
+            !IsFinite(endPoint))
+        {
+            return false;
+        }
+
+        float now = Time.unscaledTime;
+        if (now < instance.nextSpraySendTime)
+        {
+            return true;
+        }
+
+        if (!instance.TryGetExtinguisherItemId(extinguisher, out string itemId))
+        {
+            return false;
+        }
+
+        instance.nextSpraySendTime = now + SpraySendInterval;
+        instance.session.SendGameCommand(
+            "SPRAY|" + EncodeField(itemId) + "|" + Vector(endPoint));
         return true;
     }
 
@@ -421,6 +484,12 @@ public sealed class GameMultiplayerController : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// 自分が出口へ到達したとHostが確定したかどうか。観戦モードへの移行判定に使う。
+    /// </summary>
+    public static bool IsLocalMemberExited =>
+        IsActive && instance.exitedMembers.Contains(instance.session.LocalPeerId);
+
     public static bool TryNotifyLocalExit()
     {
         if (!IsActive)
@@ -479,6 +548,12 @@ public sealed class GameMultiplayerController : MonoBehaviour
             case "ITEM_DROP":
                 HandleItemDropCommand(senderId, fields);
                 break;
+            case "ITEM_ANIM":
+                HandleItemPreparationCommand(senderId, fields);
+                break;
+            case "SPRAY":
+                HandleSprayCommand(senderId, fields);
+                break;
             case "CUSTOMER":
                 HandleCustomerCommand(senderId, fields);
                 break;
@@ -529,6 +604,12 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 break;
             case "ITEM":
                 ApplyItemState(fields);
+                break;
+            case "ITEM_ANIM":
+                ApplyItemPreparationState(fields);
+                break;
+            case "SPRAY":
+                ApplySprayState(fields);
                 break;
             case "REPORT_STATE":
                 reportCompleted = fields.Length == 2 && fields[1] == "1";
@@ -724,6 +805,57 @@ public sealed class GameMultiplayerController : MonoBehaviour
 
         ApplyItemOwnership(item, string.Empty, requestedPosition, requestedRotation);
         BroadcastItemState(item);
+    }
+
+    void HandleItemPreparationCommand(string senderId, string[] fields)
+    {
+        if (fields.Length != 3 ||
+            session.GetRole(senderId) != TitleSceneController.TrainingRole.Fireman ||
+            !TryParsePreparationPhase(
+                fields[2],
+                out ExtinguisherAnimationController.OperationPhase requestedPhase))
+        {
+            return;
+        }
+
+        string itemId = DecodeField(fields[1]);
+        if (!extinguishersById.TryGetValue(itemId, out ExtinguisherEntity item) ||
+            item.Animation == null || item.OwnerId != senderId)
+        {
+            return;
+        }
+
+        // BeginPhase は段階の前後関係を検証するので、飛ばし読みの要求はここで弾かれる。
+        if (!item.Animation.BeginPhase(requestedPhase))
+        {
+            return;
+        }
+
+        BroadcastItemPreparationState(item);
+    }
+
+    void HandleSprayCommand(string senderId, string[] fields)
+    {
+        if (fields.Length != 5 ||
+            session.GetRole(senderId) != TitleSceneController.TrainingRole.Fireman ||
+            !TryParseVector(fields, 2, out Vector3 endPoint) ||
+            !IsFinite(endPoint))
+        {
+            return;
+        }
+
+        string itemId = DecodeField(fields[1]);
+        if (!extinguishersById.TryGetValue(itemId, out ExtinguisherEntity item) ||
+            item.OwnerId != senderId ||
+            item.Animation == null || !item.Animation.IsReadyToDischarge)
+        {
+            return;
+        }
+
+        // ApplySprayState は所有者自身の端末では何もしないので、
+        // Host が自分で放射している場合に二重再生にはならない。
+        ApplySprayState(fields);
+        session.BroadcastGameState(senderId, string.Join("|", fields));
     }
 
     void HandleCustomerCommand(string senderId, string[] fields)
@@ -1044,27 +1176,125 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return;
         }
 
+        // 途中参加や取りこぼしからも復帰できるよう、操作段階も定期スナップショットに載せる。
+        int phaseValue = item.Animation != null
+            ? (int)item.Animation.Phase
+            : (int)ExtinguisherAnimationController.OperationPhase.Stowed;
+
         session.BroadcastGameState(
             session.LocalPeerId,
             "ITEM|" + EncodeField(item.Id) + "|" + EncodeField(item.OwnerId) + "|" +
-            Vector(item.Transform.position) + "|" + QuaternionValue(item.Transform.rotation));
+            Vector(item.Transform.position) + "|" + QuaternionValue(item.Transform.rotation) +
+            "|" + phaseValue.ToString(Invariant));
+    }
+
+    void BroadcastItemPreparationState(ExtinguisherEntity item)
+    {
+        if (item == null || item.Animation == null)
+        {
+            return;
+        }
+
+        session.BroadcastGameState(
+            session.LocalPeerId,
+            "ITEM_ANIM|" + EncodeField(item.Id) + "|" +
+            ((int)item.Animation.Phase).ToString(Invariant));
+    }
+
+    void ApplyItemPreparationState(string[] fields)
+    {
+        if (fields.Length != 3 ||
+            !TryParsePreparationPhase(
+                fields[2],
+                out ExtinguisherAnimationController.OperationPhase phase))
+        {
+            return;
+        }
+
+        string itemId = DecodeField(fields[1]);
+        if (extinguishersById.TryGetValue(itemId, out ExtinguisherEntity item) &&
+            item.Animation != null)
+        {
+            item.Animation.ApplyNetworkPhase(phase);
+        }
+    }
+
+    void ApplySprayState(string[] fields)
+    {
+        if (fields.Length != 5 || !TryParseVector(fields, 2, out Vector3 endPoint))
+        {
+            return;
+        }
+
+        string itemId = DecodeField(fields[1]);
+        if (!extinguishersById.TryGetValue(itemId, out ExtinguisherEntity item) ||
+            string.IsNullOrEmpty(item.OwnerId) ||
+            item.OwnerId == session.LocalPeerId)
+        {
+            // 自分が持っている消火器の噴射は、既にローカルで描画済み。
+            return;
+        }
+
+        GetExtinguisherController(item.OwnerId)?.ApplyNetworkSpray(endPoint);
+    }
+
+    /// <summary>
+    /// 他プレイヤーの PlayerExtinguisherController は無効化されていて Update が
+    /// 回らないため、噴射演出の消灯をここから進める。
+    /// </summary>
+    void TickRemoteSprayEffects()
+    {
+        for (int i = 0; i < extinguishers.Count; i++)
+        {
+            string ownerId = extinguishers[i].OwnerId;
+            if (string.IsNullOrEmpty(ownerId) || ownerId == session.LocalPeerId)
+            {
+                continue;
+            }
+
+            GetExtinguisherController(ownerId)?.TickNetworkSpray();
+        }
+    }
+
+    static bool TryParsePreparationPhase(
+        string value,
+        out ExtinguisherAnimationController.OperationPhase phase)
+    {
+        phase = ExtinguisherAnimationController.OperationPhase.Stowed;
+        if (!int.TryParse(value, NumberStyles.Integer, Invariant, out int phaseValue) ||
+            !Enum.IsDefined(
+                typeof(ExtinguisherAnimationController.OperationPhase),
+                phaseValue))
+        {
+            return false;
+        }
+
+        phase = (ExtinguisherAnimationController.OperationPhase)phaseValue;
+        return true;
     }
 
     void ApplyItemState(string[] fields)
     {
-        if (fields.Length != 10 ||
+        if (fields.Length != 11 ||
             !TryParseVector(fields, 3, out Vector3 position) ||
-            !TryParseQuaternion(fields, 6, out Quaternion rotation))
+            !TryParseQuaternion(fields, 6, out Quaternion rotation) ||
+            !TryParsePreparationPhase(
+                fields[10],
+                out ExtinguisherAnimationController.OperationPhase phase))
         {
             return;
         }
 
         string itemId = DecodeField(fields[1]);
         string ownerId = DecodeField(fields[2]);
-        if (extinguishersById.TryGetValue(itemId, out ExtinguisherEntity item))
+        if (!extinguishersById.TryGetValue(itemId, out ExtinguisherEntity item))
         {
-            ApplyItemOwnership(item, ownerId, position, rotation);
+            return;
         }
+
+        // 所有権の適用は消火器を収納状態へ戻すことがあるので、段階の反映はその後に行う。
+        ApplyItemOwnership(item, ownerId, position, rotation);
+        item.Animation?.ApplyNetworkPhase(phase);
     }
 
     void ApplyItemOwnership(
@@ -1111,6 +1341,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
                     collider.enabled = true;
                 }
             }
+            // 所有者のいた端末以外でも、床に置かれた消火器は収納ポーズへ戻す。
+            item.Animation?.ResetToStowed();
             item.OwnerId = string.Empty;
             return;
         }
@@ -1364,7 +1596,9 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 Id = id,
                 Object = extinguisherObject,
                 Transform = extinguisherTransform,
-                OriginalParent = extinguisherTransform.parent
+                OriginalParent = extinguisherTransform.parent,
+                Animation = extinguisherObject
+                    .GetComponentInChildren<ExtinguisherAnimationController>(true)
             };
             extinguishers.Add(item);
             extinguishersById[id] = item;

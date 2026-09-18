@@ -36,9 +36,11 @@ public sealed class GameSceneUIController : MonoBehaviour
     public TMP_Text TimeDisplay => timeDisplayText;
     public bool IsReconMode => currentMode == TitleSceneController.GameMode.Recon;
     public bool IsReconPaused => pausedByReconMenu;
+    public bool IsSpectating => spectating;
 
     readonly List<Transform> exits = new List<Transform>();
     readonly List<Behaviour> reconPausedPlayerControls = new List<Behaviour>();
+    readonly List<Behaviour> spectatorSuspendedControls = new List<Behaviour>();
     readonly TMP_Text[] resultScoreTexts = new TMP_Text[4];
 
     GameObject practicePanel;
@@ -60,6 +62,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     Camera playerCamera;
     PlayerExtinguisherController playerExtinguisher;
     OfficialTrainingSessionTracker trainingTracker;
+    SpectatorCameraController spectatorCamera;
     TitleSceneController.GameMode currentMode;
     float trainingStartedAt;
     float nextStatusRefreshAt;
@@ -76,6 +79,8 @@ public sealed class GameSceneUIController : MonoBehaviour
     bool warnedMissingExit;
     bool initialized;
     bool networkExitNotified;
+    bool spectating;
+    bool warnedMissingSpectatorCamera;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetSceneHook()
@@ -371,6 +376,26 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
+        if (spectating)
+        {
+            // 避難済みなので自分の訓練操作は行わない。残りの参加者の進行だけを映し続ける。
+            HideReportingUi();
+            if (GameMultiplayerController.IsActive &&
+                GameMultiplayerController.Instance.IsTrainingFinished)
+            {
+                ShowPracticeResult();
+                return;
+            }
+
+            RefreshTimeDisplay();
+            if (Time.unscaledTime >= nextStatusRefreshAt)
+            {
+                RefreshPracticeDisplay();
+                nextStatusRefreshAt = Time.unscaledTime + statusRefreshInterval;
+            }
+            return;
+        }
+
         if ((TitleSceneController.SelectedRole == TitleSceneController.TrainingRole.Report ||
              TitleSceneController.SelectedRole == TitleSceneController.TrainingRole.Fireman) &&
             !fireDiscovered && WasFireConfirmationPressed())
@@ -399,6 +424,14 @@ public sealed class GameSceneUIController : MonoBehaviour
             {
                 networkExitNotified = GameMultiplayerController.TryNotifyLocalExit();
             }
+
+            // 到達をHostが確定してから移行する。到達通知を取りこぼしても、
+            // Hostの出口状態が届いた時点で観戦モードに入る。
+            if (GameMultiplayerController.IsLocalMemberExited)
+            {
+                EnterSpectatorMode();
+                return;
+            }
         }
         else if (HasPlayerReachedExit())
         {
@@ -426,9 +459,17 @@ public sealed class GameSceneUIController : MonoBehaviour
             {
                 ReturnToTitle();
             }
-            else if (!networkExitNotified && HasPlayerReachedExit())
+            else
             {
-                networkExitNotified = GameMultiplayerController.TryNotifyLocalExit();
+                if (!networkExitNotified && HasPlayerReachedExit())
+                {
+                    networkExitNotified = GameMultiplayerController.TryNotifyLocalExit();
+                }
+
+                if (GameMultiplayerController.IsLocalMemberExited)
+                {
+                    EnterSpectatorMode();
+                }
             }
         }
         else if (HasPlayerReachedExit())
@@ -481,6 +522,8 @@ public sealed class GameSceneUIController : MonoBehaviour
             return;
         }
 
+        // リザルト表示中に操作が復活しないよう、観戦中に止めた操作はそのままにする。
+        ExitSpectatorMode(false);
         resultDisplayed = true;
         float elapsedSeconds = GetElapsedTime();
         bool synchronizedCallCompleted = GameMultiplayerController.IsActive &&
@@ -561,6 +604,7 @@ public sealed class GameSceneUIController : MonoBehaviour
 
     void OnDestroy()
     {
+        ExitSpectatorMode();
         RestoreReconPauseForDestroy();
         RestoreTimeScale();
     }
@@ -607,6 +651,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         {
             CloseReconPauseMenu();
         }
+        ExitSpectatorMode();
 
         if (GameMultiplayerController.TryRequestReturnToTitle())
         {
@@ -736,6 +781,10 @@ public sealed class GameSceneUIController : MonoBehaviour
         timeScaleBeforeReconPause = Time.timeScale > 0f ? Time.timeScale : 1f;
         Time.timeScale = 0f;
         pausedByReconMenu = true;
+        if (spectatorCamera != null)
+        {
+            spectatorCamera.enabled = false;
+        }
         SuspendReconPlayerControls();
         HideReportingUi();
 
@@ -760,6 +809,10 @@ public sealed class GameSceneUIController : MonoBehaviour
             reconPausePanel.SetActive(false);
         }
         RestoreReconPlayerControls();
+        if (spectatorCamera != null)
+        {
+            spectatorCamera.enabled = true;
+        }
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }
@@ -768,6 +821,141 @@ public sealed class GameSceneUIController : MonoBehaviour
     {
         CloseReconPauseMenu();
         ReturnToTitle();
+    }
+
+    /// <summary>
+    /// 出口へ到達したプレイヤーを観戦モードへ移す。プレイヤー本体は出口に残し、
+    /// 複製した自由飛行カメラで残りの参加者の訓練を見られるようにする。
+    /// </summary>
+    void EnterSpectatorMode()
+    {
+        if (spectating)
+        {
+            return;
+        }
+
+        if (player == null)
+        {
+            player = ScenarioSceneCatalog.FindPlayerObject(gameObject.scene)?.transform;
+        }
+        if (playerCamera == null)
+        {
+            playerCamera = FindPlayerCamera(player);
+        }
+        if (player == null || playerCamera == null)
+        {
+            if (!warnedMissingSpectatorCamera)
+            {
+                warnedMissingSpectatorCamera = true;
+                Debug.LogWarning(
+                    "GameSceneUIController: 観戦モード用のカメラが見つかりません。",
+                    this);
+            }
+            return;
+        }
+
+        spectatorCamera = SpectatorCameraController.CreateFrom(playerCamera);
+        if (spectatorCamera == null)
+        {
+            return;
+        }
+
+        spectating = true;
+
+        // 施設から持ち出さないよう、出口で消火器を置く。
+        if (playerExtinguisher == null)
+        {
+            playerExtinguisher = player.GetComponentInChildren<PlayerExtinguisherController>(true);
+        }
+        if (playerExtinguisher != null && playerExtinguisher.HeldExtinguisher != null)
+        {
+            playerExtinguisher.DropExtinguisher();
+        }
+
+        SuspendSpectatorPlayerControls();
+
+        // プレイヤー側のカメラと音声は観戦カメラへ譲る。
+        playerCamera.enabled = false;
+        AudioListener playerListener = playerCamera.GetComponent<AudioListener>();
+        if (playerListener != null)
+        {
+            playerListener.enabled = false;
+        }
+
+        HideReportingUi();
+        RefreshPracticeDisplay();
+    }
+
+    void ExitSpectatorMode(bool restorePlayerControls = true)
+    {
+        if (!spectating)
+        {
+            return;
+        }
+
+        spectating = false;
+        if (spectatorCamera != null)
+        {
+            spectatorCamera.Release();
+            spectatorCamera = null;
+        }
+
+        if (playerCamera != null)
+        {
+            playerCamera.enabled = true;
+            AudioListener playerListener = playerCamera.GetComponent<AudioListener>();
+            if (playerListener != null)
+            {
+                playerListener.enabled = true;
+            }
+        }
+
+        if (restorePlayerControls)
+        {
+            RestoreSpectatorPlayerControls();
+        }
+        else
+        {
+            spectatorSuspendedControls.Clear();
+        }
+    }
+
+    void SuspendSpectatorPlayerControls()
+    {
+        spectatorSuspendedControls.Clear();
+        if (player == null)
+        {
+            return;
+        }
+
+        DisableForSpectator(player.GetComponent<PlayerMovement>());
+        DisableForSpectator(player.GetComponentInChildren<MouseLook>(true));
+        DisableForSpectator(player.GetComponent<PlayerCustomerCommand>());
+        DisableForSpectator(player.GetComponent<PlayerExtinguisherController>());
+    }
+
+    void DisableForSpectator(Behaviour behaviour)
+    {
+        if (behaviour == null || !behaviour.enabled)
+        {
+            return;
+        }
+
+        behaviour.enabled = false;
+        spectatorSuspendedControls.Add(behaviour);
+    }
+
+    void RestoreSpectatorPlayerControls()
+    {
+        for (int i = 0; i < spectatorSuspendedControls.Count; i++)
+        {
+            Behaviour behaviour = spectatorSuspendedControls[i];
+            if (behaviour != null)
+            {
+                behaviour.enabled = true;
+            }
+        }
+        spectatorSuspendedControls.Clear();
     }
 
     void SuspendReconPlayerControls()
@@ -915,17 +1103,19 @@ public sealed class GameSceneUIController : MonoBehaviour
             TrainingCommunicationState.IsFireOutcomeReported;
         bool customerFireWarningGiven =
             trainingTracker != null && trainingTracker.HasWarnedCustomers;
-        string toDo = BuildToDoText(
-            TitleSceneController.SelectedRole,
-            activeFireCount,
-            unextinguishableCount,
-            fireExtinguished,
-            emergencyCallCompleted,
-            fireDiscovered,
-            extinguisherReady,
-            reporterSituationShared,
-            fireOutcomeReported,
-            customerFireWarningGiven);
+        string toDo = spectating
+            ? BuildSpectatorToDoText()
+            : BuildToDoText(
+                TitleSceneController.SelectedRole,
+                activeFireCount,
+                unextinguishableCount,
+                fireExtinguished,
+                emergencyCallCompleted,
+                fireDiscovered,
+                extinguisherReady,
+                reporterSituationShared,
+                fireOutcomeReported,
+                customerFireWarningGiven);
         toDoText.text = toDo + BuildSharedSituationText(
             TitleSceneController.SelectedRole,
             reporterSituationShared,
@@ -935,6 +1125,14 @@ public sealed class GameSceneUIController : MonoBehaviour
             TrainingCommunicationState.ReporterUnavailableExits,
             TrainingCommunicationState.OutcomeFireLocation,
             TrainingCommunicationState.OutcomeUnavailableExits);
+    }
+
+    static string BuildSpectatorToDoText()
+    {
+        return "観戦モード\n" +
+               "・避難が完了しました。残りの参加者の訓練を見学できます。\n" +
+               "・WASD：移動／マウス：視点／Space・E：上昇／左Ctrl・Q：下降\n" +
+               "・左Shift：加速（壁をすり抜けて移動できます）";
     }
 
     bool TryConfirmVisibleFire()

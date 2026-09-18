@@ -177,14 +177,35 @@ public class PlayerExtinguisherController : MonoBehaviour
         switch (extinguisherAnimation.Phase)
         {
             case ExtinguisherAnimationController.OperationPhase.Stowed:
-                return extinguisherAnimation.BeginHoseAim();
+                return RequestPreparationPhase(
+                    ExtinguisherAnimationController.OperationPhase.AimingHose);
 
             case ExtinguisherAnimationController.OperationPhase.HoseAimed:
-                return extinguisherAnimation.BeginPinPull();
+                return RequestPreparationPhase(
+                    ExtinguisherAnimationController.OperationPhase.PullingPin);
 
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// マルチプレイ時はHostが段階を確定して全員へ配信するため、自分の画面でも
+    /// 配信を待ってから再生する。拾う・落とすと同じ流れに揃えることで、
+    /// 自分と相手で同じポーズが再生される。
+    /// </summary>
+    bool RequestPreparationPhase(
+        ExtinguisherAnimationController.OperationPhase requestedPhase)
+    {
+        if (GameMultiplayerController.TryRequestExtinguisherPreparation(
+                this,
+                heldExtinguisher,
+                requestedPhase))
+        {
+            return true;
+        }
+
+        return extinguisherAnimation.BeginPhase(requestedPhase);
     }
 
     GameObject FindAimedExtinguisher()
@@ -372,6 +393,42 @@ public class PlayerExtinguisherController : MonoBehaviour
 
         ShowSprayLine(effectEndPoint);
         ShowSteamEffect(aimRay.direction);
+        // 噴射は毎フレーム続く演出なので、自分の画面は待たずに描き、
+        // 他プレイヤーへは間引いた頻度で配信する。
+        GameMultiplayerController.TrySubmitExtinguisherSpray(
+            this,
+            heldExtinguisher,
+            effectEndPoint);
+    }
+
+    /// <summary>
+    /// ネットワークで受け取った放射演出を再生する。所有者以外の端末では
+    /// このコンポーネントは無効化されていてUpdateが回らないため、
+    /// 消灯は <see cref="TickNetworkSpray"/> が担当する。
+    /// </summary>
+    public void ApplyNetworkSpray(Vector3 endPoint)
+    {
+        if (heldExtinguisher == null)
+        {
+            return;
+        }
+
+        Vector3 direction = endPoint - GetSprayOrigin();
+        if (direction.sqrMagnitude <= 0.0001f)
+        {
+            direction = transform.forward;
+        }
+
+        ShowSprayLine(endPoint);
+        ShowSteamEffect(direction.normalized);
+    }
+
+    /// <summary>
+    /// 無効化されたコントローラーの放射演出を時間切れで消すために外部から呼ばれる。
+    /// </summary>
+    public void TickNetworkSpray()
+    {
+        UpdateSprayLine();
     }
 
     bool SendExtinguisherHit(Collider targetCollider, Vector3 hitPoint)
@@ -414,7 +471,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         return nearest;
     }
 
-    void DropExtinguisher()
+    public void DropExtinguisher()
     {
         Vector3 forward = aimCamera != null ? aimCamera.transform.forward : transform.forward;
         forward.y = 0f;
@@ -458,6 +515,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         }
 
         SetHeldCollidersEnabled(true);
+        HideSprayEffects();
 
         extinguisherAnimation?.ResetToStowed();
 
@@ -507,16 +565,36 @@ public class PlayerExtinguisherController : MonoBehaviour
             CreateSprayLine();
         }
 
-        Vector3 startPoint = extinguisherAnimation != null &&
-                             extinguisherAnimation.Nozzle != null
-            ? extinguisherAnimation.Nozzle.position
-            : holdPoint != null
-                ? holdPoint.position
-                : aimCamera.transform.position;
-        sprayLine.SetPosition(0, startPoint);
+        sprayLine.SetPosition(0, GetSprayOrigin());
         sprayLine.SetPosition(1, endPoint);
         sprayLine.enabled = true;
         sprayEndTime = Time.time + sprayDuration;
+    }
+
+    Vector3 GetSprayOrigin()
+    {
+        if (extinguisherAnimation != null && extinguisherAnimation.Nozzle != null)
+        {
+            return extinguisherAnimation.Nozzle.position;
+        }
+        if (holdPoint != null)
+        {
+            return holdPoint.position;
+        }
+        return aimCamera != null ? aimCamera.transform.position : transform.position;
+    }
+
+    void HideSprayEffects()
+    {
+        if (sprayLine != null)
+        {
+            sprayLine.enabled = false;
+        }
+        if (steamEffect != null && steamEffect.activeSelf)
+        {
+            StopSteamEffect();
+        }
+        sprayEndTime = 0f;
     }
 
     void UpdateSprayLine()
