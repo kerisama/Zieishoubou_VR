@@ -231,7 +231,10 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     bool IsCustomerInCommandRange(CustomerAgentMove action)
     {
-        if (action == null || !action.isActiveAndEnabled)
+        // マルチプレイのクライアントでは客の制御がホスト側にあるため
+        // CustomerAgentMove が無効化されている。ここで弾くと指示人数が
+        // 常に0人になり、誘導の記録も火災案内も行われなくなる。
+        if (action == null || !action.CanReceiveInstruction)
         {
             return false;
         }

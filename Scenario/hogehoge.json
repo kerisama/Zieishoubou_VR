@@ -1,7 +1,7 @@
 {
     "formatVersion": 1,
     "scenarioName": "hogehoge",
-    "savedAtUtc": "2026-09-22T07:52:30.1054912Z",
+    "savedAtUtc": "2026-09-22T08:39:53.3408942Z",
     "objects": [
         {
             "id": "d5c248e30b12404891bdae6e1a59ea9a",
@@ -276,6 +276,56 @@
                 "z": 0.0
             },
             "fireSpreadMode": 1,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "7a88ac97009f4f3eafd1fe32028f4850",
+            "kind": 5,
+            "position": {
+                "x": -113.40740966796875,
+                "y": -0.030002593994140626,
+                "z": -32.81242752075195
+            },
+            "eulerAngles": {
+                "x": 270.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 0,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "4a13856cb1404c7bb93bd23c213df805",
+            "kind": 4,
+            "position": {
+                "x": -113.99723815917969,
+                "y": 0.0,
+                "z": -45.002262115478519
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 0,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
             "fireSpreadInterval": 5.0
         }
     ]

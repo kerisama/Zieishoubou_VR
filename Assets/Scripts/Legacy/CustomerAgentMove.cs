@@ -179,6 +179,14 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     public bool IsWaitingInPlace => isWaitingInPlace;
 
     /// <summary>
+    /// 従業員やプレイヤーの指示の対象にできるか。
+    /// マルチプレイのクライアントでは本体の制御が止められている（コンポーネントが無効）ので、
+    /// isActiveAndEnabled ではなくオブジェクトの有無と生死で判定する。
+    /// </summary>
+    public bool CanReceiveInstruction =>
+        gameObject.activeInHierarchy && !(deathState != null && deathState.IsDead);
+
+    /// <summary>
     /// スケジューラーから呼ばれる重い処理。
     /// センサー・炎チェック・経路再計算をここにまとめ、Update() から除外。
     /// </summary>

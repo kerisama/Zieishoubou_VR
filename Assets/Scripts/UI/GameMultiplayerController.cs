@@ -860,8 +860,11 @@ public sealed class GameMultiplayerController : MonoBehaviour
 
     void HandleCustomerCommand(string senderId, string[] fields)
     {
+        // 客への指示は避難誘導係だけの操作ではない。通報係の火災案内もこの経路を通るため、
+        // 役割が割り当てられている参加者からの指示はすべて受け付ける（単独訓練と同じ挙動）。
+        // 誰がどこへ指示できるかは MoveNearbyCustomers 側の距離判定で制限している。
         if (fields.Length != 5 ||
-            session.GetRole(senderId) != TitleSceneController.TrainingRole.Escort ||
+            session.GetRole(senderId) == TitleSceneController.TrainingRole.None ||
             !TryParseVector(fields, 2, out Vector3 direction))
         {
             return;
