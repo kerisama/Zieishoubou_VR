@@ -362,7 +362,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
     }
 
     /// <summary>
-    /// ホース構え・安全ピン抜きの段階変更をHostへ要求する。
+    /// 安全ピン抜き・ホース抜きの段階変更をHostへ要求する。
     /// 段階はHostが確定してからITEM_ANIMで全員へ配信されるため、
     /// 所有者の画面と他プレイヤーの画面で同じアニメーションが再生される。
     /// </summary>

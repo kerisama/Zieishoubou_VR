@@ -2,8 +2,12 @@ using UnityEngine;
 
 /// <summary>
 /// Samples the operation animation embedded in fire_extinguisher.fbx in two
-/// user-controlled stages: aiming the hose, then pulling the safety pin and
-/// squeezing the lever.
+/// user-controlled stages: pulling the safety pin, then pulling the hose out
+/// and aiming it.
+///
+/// クリップの収録順は「ホースを抜く(0〜3.267秒)」→「安全ピンを抜く(3.267秒〜)」だが、
+/// 実際の操作手順はピンが先なので、安全ピンのボーンだけ後半区間から姿勢を借りて
+/// 2トラックで合成する。<see cref="SampleCurrentPose"/> を参照。
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class ExtinguisherAnimationController : MonoBehaviour
@@ -11,34 +15,42 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
     public enum OperationPhase
     {
         Stowed,
-        AimingHose,
-        HoseAimed,
         PullingPin,
+        PinPulled,
+        PullingHose,
         ReadyToDischarge
     }
 
+    const string SafetyPinBoneName = "safety_pin";
+    const string NozzleBoneName = "nozzle";
+
     [SerializeField] GameObject animationTarget;
     [SerializeField] AnimationClip operationClip;
-    [SerializeField, Min(0f)] float hoseAimEndTime = 3.267f;
-    [SerializeField, Min(0f)] float operationEndTime = 4.633f;
-    [SerializeField, Min(0.01f)] float hoseAimDuration = 1.1f;
+    [SerializeField, Min(0f)] float pinPullStartTime = 3.267f;
+    [SerializeField, Min(0f)] float pinPullEndTime = 3.7f;
+    [SerializeField, Min(0f)] float hosePullStartTime = 0f;
+    [SerializeField, Min(0f)] float hosePullEndTime = 3.267f;
     [SerializeField, Min(0.01f)] float pinPullDuration = 0.7f;
+    [SerializeField, Min(0.01f)] float hosePullDuration = 1.1f;
 
     OperationPhase phase = OperationPhase.Stowed;
-    float currentClipTime;
-    float segmentStartTime;
-    float segmentEndTime;
-    float segmentDuration;
+    float pinClipTime;
+    float hoseClipTime;
+    bool pinTrackActive;
     float segmentElapsed;
     Transform nozzle;
+    Transform safetyPin;
+    bool missingClipWarningLogged;
 
     public OperationPhase Phase => phase;
-    public bool IsHoseAimed => phase == OperationPhase.HoseAimed ||
-                               phase == OperationPhase.PullingPin ||
+
+    /// <summary>安全ピンを抜き終えたか。ToDo表示の「消火器：使用可能です」に対応する。</summary>
+    public bool IsPinPulled => phase == OperationPhase.PinPulled ||
+                               phase == OperationPhase.PullingHose ||
                                phase == OperationPhase.ReadyToDischarge;
+
     public bool IsReadyToDischarge => phase == OperationPhase.ReadyToDischarge;
     public Transform Nozzle => nozzle;
-    public float CurrentClipTime => currentClipTime;
 
     void Awake()
     {
@@ -57,15 +69,26 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
     /// </summary>
     public void AdvanceAnimation(float deltaTime)
     {
-        if (phase != OperationPhase.AimingHose &&
-            phase != OperationPhase.PullingPin)
+        if (phase != OperationPhase.PullingPin &&
+            phase != OperationPhase.PullingHose)
         {
             return;
         }
 
+        bool pullingPin = phase == OperationPhase.PullingPin;
         segmentElapsed += Mathf.Max(0f, deltaTime);
-        float progress = Mathf.Clamp01(segmentElapsed / Mathf.Max(segmentDuration, 0.01f));
-        currentClipTime = Mathf.Lerp(segmentStartTime, segmentEndTime, progress);
+        float duration = pullingPin ? pinPullDuration : hosePullDuration;
+        float progress = Mathf.Clamp01(segmentElapsed / Mathf.Max(duration, 0.01f));
+
+        if (pullingPin)
+        {
+            pinClipTime = Mathf.Lerp(PinStartTime, PinEndTime, progress);
+        }
+        else
+        {
+            hoseClipTime = Mathf.Lerp(HoseStartTime, HoseEndTime, progress);
+        }
+
         SampleCurrentPose();
 
         if (progress < 1f)
@@ -73,38 +96,36 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
             return;
         }
 
-        phase = phase == OperationPhase.AimingHose
-            ? OperationPhase.HoseAimed
+        phase = pullingPin
+            ? OperationPhase.PinPulled
             : OperationPhase.ReadyToDischarge;
     }
 
-    public bool BeginHoseAim()
+    /// <summary>左クリック1回目。安全ピンを抜く。</summary>
+    public bool BeginPinPull()
     {
-        if (phase != OperationPhase.Stowed || operationClip == null)
+        if (phase != OperationPhase.Stowed || !HasUsableClip())
         {
             return false;
         }
 
-        BeginSegment(
-            0f,
-            Mathf.Min(hoseAimEndTime, ClipEndTime),
-            hoseAimDuration,
-            OperationPhase.AimingHose);
+        pinTrackActive = true;
+        pinClipTime = PinStartTime;
+        hoseClipTime = HoseStartTime;
+        BeginSegment(OperationPhase.PullingPin);
         return true;
     }
 
-    public bool BeginPinPull()
+    /// <summary>左クリック2回目。ホースを抜いて火元へ向ける。</summary>
+    public bool BeginHosePull()
     {
-        if (phase != OperationPhase.HoseAimed || operationClip == null)
+        if (phase != OperationPhase.PinPulled || !HasUsableClip())
         {
             return false;
         }
 
-        BeginSegment(
-            Mathf.Min(hoseAimEndTime, ClipEndTime),
-            ClipEndTime,
-            pinPullDuration,
-            OperationPhase.PullingPin);
+        hoseClipTime = HoseStartTime;
+        BeginSegment(OperationPhase.PullingHose);
         return true;
     }
 
@@ -116,11 +137,11 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
     {
         switch (requestedPhase)
         {
-            case OperationPhase.AimingHose:
-                return BeginHoseAim();
-
             case OperationPhase.PullingPin:
                 return BeginPinPull();
+
+            case OperationPhase.PullingHose:
+                return BeginHosePull();
 
             default:
                 return false;
@@ -140,28 +161,26 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
 
         switch (networkPhase)
         {
-            case OperationPhase.AimingHose:
-                BeginSegment(
-                    0f,
-                    Mathf.Min(hoseAimEndTime, ClipEndTime),
-                    hoseAimDuration,
-                    OperationPhase.AimingHose);
-                break;
-
             case OperationPhase.PullingPin:
-                BeginSegment(
-                    Mathf.Min(hoseAimEndTime, ClipEndTime),
-                    ClipEndTime,
-                    pinPullDuration,
-                    OperationPhase.PullingPin);
+                pinTrackActive = true;
+                pinClipTime = PinStartTime;
+                hoseClipTime = HoseStartTime;
+                BeginSegment(OperationPhase.PullingPin);
                 break;
 
-            case OperationPhase.HoseAimed:
-                SettleAt(Mathf.Min(hoseAimEndTime, ClipEndTime), OperationPhase.HoseAimed);
+            case OperationPhase.PullingHose:
+                pinTrackActive = true;
+                pinClipTime = PinEndTime;
+                hoseClipTime = HoseStartTime;
+                BeginSegment(OperationPhase.PullingHose);
+                break;
+
+            case OperationPhase.PinPulled:
+                SettleAt(PinEndTime, HoseStartTime, OperationPhase.PinPulled);
                 break;
 
             case OperationPhase.ReadyToDischarge:
-                SettleAt(ClipEndTime, OperationPhase.ReadyToDischarge);
+                SettleAt(PinEndTime, HoseEndTime, OperationPhase.ReadyToDischarge);
                 break;
 
             default:
@@ -173,7 +192,9 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
     public void ResetToStowed()
     {
         phase = OperationPhase.Stowed;
-        currentClipTime = 0f;
+        pinTrackActive = false;
+        pinClipTime = PinStartTime;
+        hoseClipTime = HoseStartTime;
         segmentElapsed = 0f;
         SampleCurrentPose();
     }
@@ -182,28 +203,19 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
     /// 再生を伴わずに、段階の完了ポーズへ直接合わせる。
     /// 途中参加や取りこぼしからの復帰に使う。
     /// </summary>
-    void SettleAt(float clipTime, OperationPhase settledPhase)
+    void SettleAt(float pinTime, float hoseTime, OperationPhase settledPhase)
     {
-        segmentStartTime = Mathf.Max(0f, clipTime);
-        segmentEndTime = segmentStartTime;
-        segmentDuration = 0.01f;
+        pinTrackActive = true;
+        pinClipTime = pinTime;
+        hoseClipTime = hoseTime;
         segmentElapsed = 0f;
-        currentClipTime = segmentStartTime;
         phase = settledPhase;
         SampleCurrentPose();
     }
 
-    void BeginSegment(
-        float startTime,
-        float endTime,
-        float duration,
-        OperationPhase playingPhase)
+    void BeginSegment(OperationPhase playingPhase)
     {
-        segmentStartTime = Mathf.Max(0f, startTime);
-        segmentEndTime = Mathf.Max(segmentStartTime, endTime);
-        segmentDuration = Mathf.Max(0.01f, duration);
         segmentElapsed = 0f;
-        currentClipTime = segmentStartTime;
         phase = playingPhase;
         SampleCurrentPose();
     }
@@ -229,9 +241,19 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
 
         foreach (Transform item in animationTarget.GetComponentsInChildren<Transform>(true))
         {
-            if (item.name.Equals("nozzle", System.StringComparison.OrdinalIgnoreCase))
+            if (nozzle == null &&
+                item.name.Equals(NozzleBoneName, System.StringComparison.OrdinalIgnoreCase))
             {
                 nozzle = item;
+            }
+            else if (safetyPin == null &&
+                     item.name.Equals(SafetyPinBoneName, System.StringComparison.OrdinalIgnoreCase))
+            {
+                safetyPin = item;
+            }
+
+            if (nozzle != null && safetyPin != null)
+            {
                 break;
             }
         }
@@ -251,17 +273,68 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
         return gameObject;
     }
 
+    /// <summary>
+    /// クリップを2回サンプリングし、安全ピンだけ「ピンを抜く」区間の姿勢へ差し替える。
+    /// クリップ上はホースが先に動くため、こうしないとピンを抜いた時点でホースまで
+    /// 飛び出してしまう。
+    /// </summary>
     void SampleCurrentPose()
     {
-        if (operationClip == null || animationTarget == null)
+        if (!HasUsableClip())
         {
             return;
         }
 
-        operationClip.SampleAnimation(animationTarget, currentClipTime);
+        if (pinTrackActive && safetyPin != null)
+        {
+            operationClip.SampleAnimation(animationTarget, pinClipTime);
+            Vector3 pinPosition = safetyPin.localPosition;
+            Quaternion pinRotation = safetyPin.localRotation;
+            Vector3 pinScale = safetyPin.localScale;
+
+            operationClip.SampleAnimation(animationTarget, hoseClipTime);
+
+            safetyPin.localPosition = pinPosition;
+            safetyPin.localRotation = pinRotation;
+            safetyPin.localScale = pinScale;
+            return;
+        }
+
+        operationClip.SampleAnimation(animationTarget, hoseClipTime);
     }
 
-    float ClipEndTime => operationClip == null
-        ? 0f
-        : Mathf.Min(Mathf.Max(operationEndTime, 0f), operationClip.length);
+    /// <summary>
+    /// 参照が外れていると操作が無言で失敗するため、一度だけ原因を報告する。
+    /// </summary>
+    bool HasUsableClip()
+    {
+        if (operationClip != null && animationTarget != null)
+        {
+            return true;
+        }
+
+        if (!missingClipWarningLogged)
+        {
+            missingClipWarningLogged = true;
+            Debug.LogWarning(
+                "ExtinguisherAnimationController: " +
+                (operationClip == null ? "operationClip" : "animationTarget") +
+                " が設定されていないため、消火器のアニメーションを再生できません。",
+                this);
+        }
+
+        return false;
+    }
+
+    float ClipLength => operationClip == null ? 0f : operationClip.length;
+
+    float PinStartTime => Mathf.Clamp(pinPullStartTime, 0f, ClipLength);
+
+    float PinEndTime =>
+        Mathf.Clamp(Mathf.Max(pinPullEndTime, pinPullStartTime), 0f, ClipLength);
+
+    float HoseStartTime => Mathf.Clamp(hosePullStartTime, 0f, ClipLength);
+
+    float HoseEndTime =>
+        Mathf.Clamp(Mathf.Max(hosePullEndTime, hosePullStartTime), 0f, ClipLength);
 }

@@ -786,7 +786,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
     }
 
     /// <summary>
-    /// ホース構えと安全ピン抜きがHost経由で確定し、消火器の実体へ反映されるかを確認する。
+    /// 安全ピン抜きとホース抜きがHost経由で確定し、消火器の実体へ反映されるかを確認する。
     /// 段階が配信されないと他プレイヤーの画面で収納ポーズのままになる。
     /// </summary>
     IEnumerator ExercisePreparationSync(
@@ -803,13 +803,13 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
 
         if (!controller.TryAdvanceHeldExtinguisherPreparation())
         {
-            Fail("hose aim request could not be submitted");
+            Fail("safety pin request could not be submitted");
             yield break;
         }
         yield return WaitFor(
-            () => animation.IsHoseAimed,
+            () => animation.IsPinPulled,
             10f,
-            "networked hose aim");
+            "networked safety pin pull");
         if (failed)
         {
             yield break;
@@ -817,13 +817,13 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
 
         if (!controller.TryAdvanceHeldExtinguisherPreparation())
         {
-            Fail("safety pin request could not be submitted");
+            Fail("hose pull request could not be submitted");
             yield break;
         }
         yield return WaitFor(
             () => controller.IsReadyToDischarge,
             10f,
-            "networked safety pin pull");
+            "networked hose pull");
         if (!failed)
         {
             Log("EXTINGUISHER_PREPARATION_OK");

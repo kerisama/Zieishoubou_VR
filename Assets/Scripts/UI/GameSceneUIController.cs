@@ -1096,7 +1096,7 @@ public sealed class GameSceneUIController : MonoBehaviour
             playerExtinguisher = player.GetComponentInChildren<PlayerExtinguisherController>(true);
         }
         bool extinguisherReady =
-            playerExtinguisher != null && playerExtinguisher.IsReadyToDischarge;
+            playerExtinguisher != null && playerExtinguisher.IsExtinguisherUsable;
         bool reporterSituationShared =
             TrainingCommunicationState.IsReporterSituationShared;
         bool fireOutcomeReported =

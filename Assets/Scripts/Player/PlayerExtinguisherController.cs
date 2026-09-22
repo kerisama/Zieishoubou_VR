@@ -39,6 +39,13 @@ public class PlayerExtinguisherController : MonoBehaviour
     float dischargeRemaining;
 
     public GameObject HeldExtinguisher => heldExtinguisher;
+
+    /// <summary>安全ピンを抜き終えたか。ToDo表示の「消火器：使用可能です」に対応する。</summary>
+    public bool IsExtinguisherUsable =>
+        heldExtinguisher != null &&
+        extinguisherAnimation != null &&
+        extinguisherAnimation.IsPinPulled;
+
     public bool IsReadyToDischarge =>
         heldExtinguisher != null &&
         extinguisherAnimation != null &&
@@ -150,17 +157,20 @@ public class PlayerExtinguisherController : MonoBehaviour
     {
         if (extinguisherAnimation == null)
         {
-            // An unprepared extinguisher must never bypass the hose/pin steps.
+            // An unprepared extinguisher must never bypass the pin/hose steps.
             return;
         }
 
-        if (WasRightClickPressed())
+        // 左クリック1回目で安全ピンを抜き、2回目でホースを抜く。
+        // 取得したフレームは上の分岐を通らないので、拾った直後に
+        // ピン抜きまで進んでしまうことはない。
+        if (WasLeftClickPressed())
         {
             TryAdvanceHeldExtinguisherPreparation();
         }
 
-        // The left button only discharges after both right-click preparation
-        // stages have completed. Pulling the pin no longer fires automatically.
+        // ホースを抜き終えるまでは放射しない。2回目のクリックを押したままなら、
+        // ホースが出そろった時点でそのまま放射へ移る。
         if (extinguisherAnimation.IsReadyToDischarge && IsLeftClickHeld())
         {
             FireExtinguisher();
@@ -178,11 +188,11 @@ public class PlayerExtinguisherController : MonoBehaviour
         {
             case ExtinguisherAnimationController.OperationPhase.Stowed:
                 return RequestPreparationPhase(
-                    ExtinguisherAnimationController.OperationPhase.AimingHose);
-
-            case ExtinguisherAnimationController.OperationPhase.HoseAimed:
-                return RequestPreparationPhase(
                     ExtinguisherAnimationController.OperationPhase.PullingPin);
+
+            case ExtinguisherAnimationController.OperationPhase.PinPulled:
+                return RequestPreparationPhase(
+                    ExtinguisherAnimationController.OperationPhase.PullingHose);
 
             default:
                 return false;
@@ -713,22 +723,6 @@ public class PlayerExtinguisherController : MonoBehaviour
 
 #if ENABLE_LEGACY_INPUT_MANAGER
         return Input.GetMouseButton(0);
-#else
-        return false;
-#endif
-    }
-
-    bool WasRightClickPressed()
-    {
-#if ENABLE_INPUT_SYSTEM
-        if (Mouse.current != null)
-        {
-            return Mouse.current.rightButton.wasPressedThisFrame;
-        }
-#endif
-
-#if ENABLE_LEGACY_INPUT_MANAGER
-        return Input.GetMouseButtonDown(1);
 #else
         return false;
 #endif
