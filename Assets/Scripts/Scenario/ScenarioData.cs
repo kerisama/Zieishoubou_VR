@@ -26,6 +26,15 @@ public enum ScenarioCustomerKnowledge
     Partial
 }
 
+/// <summary>
+/// 客の待機設定。StayInPlace の客は、従業員かプレイヤーの指示を受けるまでその場を動かない。
+/// </summary>
+public enum ScenarioCustomerWaitMode
+{
+    None,
+    StayInPlace
+}
+
 public enum ScenarioFireSpreadMode
 {
     Spread,
@@ -61,6 +70,8 @@ public sealed class ScenarioObjectRecord
     public ScenarioVector3 eulerAngles;
     public TitleSceneController.TrainingRole role;
     public ScenarioCustomerKnowledge customerKnowledge = ScenarioCustomerKnowledge.All;
+    // 旧シナリオのJSONにはこの項目が無いため、読み込み時は None（自律行動）になる。
+    public ScenarioCustomerWaitMode customerWaitMode = ScenarioCustomerWaitMode.None;
     public bool hasKnownGoalPosition;
     public ScenarioVector3 knownGoalPosition;
     public ScenarioFireSpreadMode fireSpreadMode = ScenarioFireSpreadMode.Spread;

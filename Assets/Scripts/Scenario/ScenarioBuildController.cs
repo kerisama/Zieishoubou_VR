@@ -658,6 +658,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
                 ? TitleSceneController.TrainingRole.Escort
                 : TitleSceneController.TrainingRole.None,
             customerKnowledge = ScenarioCustomerKnowledge.All,
+            customerWaitMode = ScenarioCustomerWaitMode.None,
             fireSpreadInterval = 5f
         };
 
@@ -792,12 +793,20 @@ public sealed class ScenarioBuildController : MonoBehaviour
                     TitleSceneController.TrainingRole.Escort));
                 break;
             case ScenarioObjectKind.Customer:
-                propertyTitleText.text = "客のゴール知識\n現在: " + JapaneseKnowledge(record.customerKnowledge);
+                propertyTitleText.text =
+                    "客の設定\nゴール知識: " + JapaneseKnowledge(record.customerKnowledge) +
+                    "\n行動: " + JapaneseWaitMode(record.customerWaitMode);
                 ConfigurePropertyButton(0, "全て知っている", () => SetCustomerKnowledge(
                     ScenarioCustomerKnowledge.All));
                 ConfigurePropertyButton(1, "一部だけ知っている", BeginSetPartialKnowledge);
                 ConfigurePropertyButton(2, "知らない", () => SetCustomerKnowledge(
                     ScenarioCustomerKnowledge.None));
+                ConfigurePropertyButton(
+                    3,
+                    record.customerWaitMode == ScenarioCustomerWaitMode.StayInPlace
+                        ? "待機を解除する"
+                        : "待機：その場でじっとする",
+                    ToggleCustomerWaitMode);
                 break;
             case ScenarioObjectKind.Fire:
                 propertyTitleText.text = "炎の延焼速度\n現在: " + JapaneseFireSpeed(
@@ -849,6 +858,33 @@ public sealed class ScenarioBuildController : MonoBehaviour
         ApplyRecordToPreview(selectedObject);
         ShowProperties(selectedObject);
         SetStatus("客のゴール知識を「" + JapaneseKnowledge(knowledge) + "」に設定しました。");
+    }
+
+    /// <summary>
+    /// 「その場でじっとしている」客と、自分から避難を始める客を切り替える。
+    /// じっとしている客は、従業員かプレイヤーの指示を受けてから動き出す。
+    /// </summary>
+    void ToggleCustomerWaitMode()
+    {
+        if (selectedObject == null || selectedObject.Record == null ||
+            selectedObject.Record.kind != ScenarioObjectKind.Customer)
+        {
+            return;
+        }
+        ScenarioCustomerWaitMode waitMode =
+            selectedObject.Record.customerWaitMode == ScenarioCustomerWaitMode.StayInPlace
+                ? ScenarioCustomerWaitMode.None
+                : ScenarioCustomerWaitMode.StayInPlace;
+        selectedObject.Record.customerWaitMode = waitMode;
+        ApplyRecordToPreview(selectedObject);
+        if (selectedObject.Record.customerKnowledge == ScenarioCustomerKnowledge.Partial &&
+            selectedObject.Record.hasKnownGoalPosition)
+        {
+            // プレビュー再構築でゴール目印が作り直されるため、目印の見た目も付け直す。
+            AddGoalVisual(selectedObject);
+        }
+        ShowProperties(selectedObject);
+        SetStatus("客の行動を「" + JapaneseWaitMode(waitMode) + "」に設定しました。");
     }
 
     void BeginSetPartialKnowledge()
@@ -1673,6 +1709,13 @@ public sealed class ScenarioBuildController : MonoBehaviour
             case ScenarioCustomerKnowledge.Partial: return "一部だけ知っている";
             default: return "知らない";
         }
+    }
+
+    static string JapaneseWaitMode(ScenarioCustomerWaitMode waitMode)
+    {
+        return waitMode == ScenarioCustomerWaitMode.StayInPlace
+            ? "待機：その場でじっとしている"
+            : "自分から避難する";
     }
 
     static string JapaneseFireSpeed(ScenarioFireSpreadMode mode, float interval)

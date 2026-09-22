@@ -157,6 +157,12 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
             yield break;
         }
 
+        // 「待機：その場でじっとする」客がシナリオに保存され、実行時まで届くかを確認する。
+        if (!InvokePrivate(editor, "ToggleCustomerWaitMode"))
+        {
+            yield break;
+        }
+
         if (!PlaceAndChoose(editor, ScenarioObjectKind.Employee,
                 center + new Vector3(0f, 0f, zStep), 0) ||
             !PlaceAndChoose(editor, ScenarioObjectKind.Fire,
@@ -300,7 +306,8 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
             }
             if (record.kind == ScenarioObjectKind.Customer &&
                 (record.customerKnowledge != ScenarioCustomerKnowledge.Partial ||
-                 !record.hasKnownGoalPosition))
+                 !record.hasKnownGoalPosition ||
+                 record.customerWaitMode != ScenarioCustomerWaitMode.StayInPlace))
             {
                 return false;
             }
@@ -373,6 +380,12 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
             customer.knownGoalsManual == null || customer.knownGoalsManual.Length != 1)
         {
             Fail("customer goal knowledge was not applied");
+            return false;
+        }
+
+        if (!customer.stayInPlaceUntilInstructed)
+        {
+            Fail("customer wait mode was not applied");
             return false;
         }
 

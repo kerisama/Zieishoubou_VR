@@ -1,0 +1,282 @@
+{
+    "formatVersion": 1,
+    "scenarioName": "hogehoge",
+    "savedAtUtc": "2026-09-22T07:52:30.1054912Z",
+    "objects": [
+        {
+            "id": "d5c248e30b12404891bdae6e1a59ea9a",
+            "kind": 0,
+            "position": {
+                "x": -135.54052734375,
+                "y": 1.0,
+                "z": -31.392162322998048
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 1,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "0f87609810b84fbe8727c0248f5d1506",
+            "kind": 0,
+            "position": {
+                "x": -116.77486419677735,
+                "y": 1.0,
+                "z": -30.349634170532228
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 1,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "9420a51655a849eeb74fed1b43380e06",
+            "kind": 0,
+            "position": {
+                "x": -138.14686584472657,
+                "y": 1.0,
+                "z": -43.4557991027832
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 1,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "8161efaeab444bf497903001ace7337d",
+            "kind": 0,
+            "position": {
+                "x": -108.13671112060547,
+                "y": 1.0,
+                "z": -38.615455627441409
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 1,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "408d58f0c44a4a799a294955f96e12c5",
+            "kind": 0,
+            "position": {
+                "x": -116.10466766357422,
+                "y": 1.0,
+                "z": -52.31735610961914
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 1,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "c4e03a2266434701ac57d94043349ef5",
+            "kind": 0,
+            "position": {
+                "x": -124.59388732910156,
+                "y": 1.0,
+                "z": -43.00899887084961
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 1,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "c84283d4298542448f1e4388a87ba874",
+            "kind": 0,
+            "position": {
+                "x": -133.00865173339845,
+                "y": 1.0,
+                "z": -51.94501876831055
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 1,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "690b2ee161114dde9e27583bfa8dbce1",
+            "kind": 2,
+            "position": {
+                "x": -127.87043762207031,
+                "y": 1.0,
+                "z": -36.00911331176758
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 1,
+            "customerKnowledge": 1,
+            "customerWaitMode": 0,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "9ff825825cec49d890320538b9f13470",
+            "kind": 2,
+            "position": {
+                "x": -131.14697265625,
+                "y": 1.0,
+                "z": -45.46640396118164
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 2,
+            "customerKnowledge": 1,
+            "customerWaitMode": 0,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "5d03eb858d5346d0af9efaa361d55499",
+            "kind": 2,
+            "position": {
+                "x": -117.14720153808594,
+                "y": 1.0,
+                "z": -41.296260833740237
+            },
+            "eulerAngles": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 3,
+            "customerKnowledge": 1,
+            "customerWaitMode": 0,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 0,
+            "fireSpreadInterval": 5.0
+        },
+        {
+            "id": "e162451b71fd478aa50f5244a41eafac",
+            "kind": 3,
+            "position": {
+                "x": -126.67896270751953,
+                "y": 0.0,
+                "z": -30.126232147216798
+            },
+            "eulerAngles": {
+                "x": 270.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "role": 0,
+            "customerKnowledge": 1,
+            "customerWaitMode": 0,
+            "hasKnownGoalPosition": false,
+            "knownGoalPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "fireSpreadMode": 1,
+            "fireSpreadInterval": 5.0
+        }
+    ]
+}

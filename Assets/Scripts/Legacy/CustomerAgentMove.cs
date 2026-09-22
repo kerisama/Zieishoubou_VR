@@ -106,6 +106,10 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     [Tooltip("徘徊速度への乗数")]
     public float normalcyBiasSpeedMultiplier = 0.25f;
 
+    [Header("待機（その場でじっとする）")]
+    [Tooltip("従業員またはプレイヤーの指示を受けるまで、その場から動かない")]
+    public bool stayInPlaceUntilInstructed = false;
+
     // ---- 内部変数 ----
     NavMeshAgent agent;
     NavMeshPath workPath;
@@ -166,9 +170,13 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     bool waitingToDepart;
     bool playerMoveCommandActive;
     bool playerFollowCommandActive;
+    bool isWaitingInPlace;
 
     // ---- IScheduledAgent ----
     public bool IsActive() => isActiveAndEnabled && !(deathState?.IsDead ?? false);
+
+    /// <summary>指示を待ってその場に留まっているか。</summary>
+    public bool IsWaitingInPlace => isWaitingInPlace;
 
     /// <summary>
     /// スケジューラーから呼ばれる重い処理。
@@ -176,6 +184,12 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     /// </summary>
     public void ScheduledTick()
     {
+        if (isWaitingInPlace)
+        {
+            // 指示を受けるまでは炎回避も徘徊も経路探索も行わない。
+            return;
+        }
+
         if (playerMoveCommandActive || playerFollowCommandActive)
         {
             return;
@@ -278,17 +292,25 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
         BuildKnowledgeOnStart();
 
-        switch (knowledgeMode)
+        if (stayInPlaceUntilInstructed)
         {
-            case KnowledgeMode.AllKnown:
-            case KnowledgeMode.PartialKnown:
-                EvaluateAndSetBestDestination(); break;
-            case KnowledgeMode.NoneKnownSearch:
-                ForceNewWanderDestination(true); break;
-            case KnowledgeMode.NoneKnownFollow:
-                DetectNearbyEmployee();
-                if (firstDetectedEmployee == null) AcquireLeader(true);
-                break;
+            // 教わった出口は保持したまま、目的地だけ持たせずにその場へ留める。
+            BeginWaitingInPlace();
+        }
+        else
+        {
+            switch (knowledgeMode)
+            {
+                case KnowledgeMode.AllKnown:
+                case KnowledgeMode.PartialKnown:
+                    EvaluateAndSetBestDestination(); break;
+                case KnowledgeMode.NoneKnownSearch:
+                    ForceNewWanderDestination(true); break;
+                case KnowledgeMode.NoneKnownFollow:
+                    DetectNearbyEmployee();
+                    if (firstDetectedEmployee == null) AcquireLeader(true);
+                    break;
+            }
         }
 
         // 【最適化】AgentRegistry と AgentUpdateScheduler に登録
@@ -306,6 +328,12 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     {
         // 【最適化】死亡チェックのみ。重い処理は ScheduledTick() へ。
         if (deathState != null && deathState.IsDead) return;
+
+        if (isWaitingInPlace)
+        {
+            HoldWaitingPosition();
+            return;
+        }
 
         if (playerMoveCommandActive)
         {
@@ -1256,6 +1284,49 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     void Log(string m)  { if (debugLogs) Debug.Log(m, this); }
     void Warn(string m) { if (debugLogs) Debug.LogWarning(m, this); }
 
+    // ====== 待機（その場でじっとする） ======
+
+    /// <summary>
+    /// 指示を受けるまでその場に留まる。徘徊・出口への移動・従業員への自動追従をすべて止める。
+    /// </summary>
+    public void BeginWaitingInPlace()
+    {
+        isWaitingInPlace = true;
+        hasActiveDestination = false;
+        hasWanderTarget = false;
+        waitingToDepart = false;
+        currentBest = null;
+        leader = null;
+        leaderAgent = null;
+        assignedLeader = null;
+        isFollowingEmployee = false;
+        playerMoveCommandActive = false;
+        playerFollowCommandActive = false;
+        HoldWaitingPosition();
+        Log($"{name}: Waiting in place until instructed");
+    }
+
+    /// <summary>
+    /// 従業員またはプレイヤーの指示を受けて待機を解除する。
+    /// </summary>
+    /// <returns>待機中だったか。既に動いている客なら false。</returns>
+    bool ReleaseWaitingInPlace(string instructedBy)
+    {
+        if (!isWaitingInPlace) return false;
+
+        isWaitingInPlace = false;
+        if (agent && agent.isOnNavMesh) agent.isStopped = false;
+        Log($"{name}: Instructed by {instructedBy} - stops waiting");
+        return true;
+    }
+
+    void HoldWaitingPosition()
+    {
+        if (!agent || !agent.isOnNavMesh) return;
+        if (agent.hasPath) agent.ResetPath();
+        if (!agent.isStopped) agent.isStopped = true;
+    }
+
     // ====== 外部API ======
 
     public bool SetLeader(Transform newLeader)
@@ -1278,6 +1349,10 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
             Log($"{name}: Leader released");
             return true;
         }
+
+        // 待機中は自動追従の処理そのものが止まっているため、ここへ来るのは
+        // 従業員のグループ誘導かプレイヤーの指示だけ。
+        ReleaseWaitingInPlace(newLeader.name);
 
         bool isEmployee = newLeader.CompareTag(employeeTag);
         if (isEmployee)
@@ -1330,6 +1405,25 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         if (isFollowingEmployee) { Log($"{name}: Knowledge stored, still following employee"); return; }
+
+        if (isWaitingInPlace)
+        {
+            // じっとしている客は、従業員に出口を教わった時点で避難を始める。
+            ReleaseWaitingInPlace(teacher != null ? teacher.name : "従業員");
+            leader = null; leaderAgent = null; assignedLeader = null; hasWanderTarget = false;
+            agent.avoidancePriority = defaultAvoidancePriority;
+            if (myKnownGoals.Count > 0 && knowledgeMode != KnowledgeMode.AllKnown)
+            {
+                knowledgeMode = KnowledgeMode.PartialKnown;
+            }
+            instructionHoldUntil = Time.time;
+            waitingToDepart = false;
+            agent.ResetPath();
+            agent.isStopped = false;
+            EvaluateAndSetBestDestination();
+            Log($"{name}: Told to evacuate with {myKnownGoals.Count} goal(s)");
+            return;
+        }
 
         if (myKnownGoals.Count > 0 && knowledgeMode != KnowledgeMode.AllKnown)
         {
@@ -1384,6 +1478,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         direction.y = 0f;
         if (!agent || !agent.isOnNavMesh || direction.sqrMagnitude <= 0.001f) return false;
 
+        ReleaseWaitingInPlace("プレイヤーの移動指示");
         agent.ResetPath();
         agent.isStopped = false;
         playerFollowCommandActive = false;
@@ -1424,6 +1519,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     public bool FollowTarget(Transform target, int slotIndex)
     {
         if (target == null) return false;
+        ReleaseWaitingInPlace("プレイヤーの誘導");
         playerMoveCommandActive = false;
         SetLeader(target, slotIndex);
         playerFollowCommandActive = leader == target;
@@ -1449,6 +1545,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     public bool EvacuateTo(Transform exit)
     {
         if (exit == null || !agent || !agent.isOnNavMesh) return false;
+        ReleaseWaitingInPlace("避難誘導");
         SetLeader(null);
         AddKnownGoal(exit);
         knowledgeMode = KnowledgeMode.PartialKnown;

@@ -147,6 +147,9 @@ public sealed class ScenarioSceneCatalog
         CustomerAgentMove[] customers = instance.GetComponentsInChildren<CustomerAgentMove>(true);
         foreach (CustomerAgentMove customer in customers)
         {
+            customer.stayInPlaceUntilInstructed =
+                record.customerWaitMode == ScenarioCustomerWaitMode.StayInPlace;
+
             switch (record.customerKnowledge)
             {
                 case ScenarioCustomerKnowledge.None:
