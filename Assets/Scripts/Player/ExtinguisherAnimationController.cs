@@ -232,6 +232,16 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
             return;
         }
 
+        // ビルド版では、Animator を持たないオブジェクトに対して
+        // AnimationClip.SampleAnimation が何も書き込まない（エディタ上だけ動く）。
+        // fire_extinguisher.fbx は Avatar なしの Generic 設定で読み込まれ Animator が
+        // 付かないため、ここで必ず用意する。AnimatorController も Avatar も不要で、
+        // ポーズは直接サンプリングするので Animator 自体は無効のままでよい。
+        if (animationTarget.GetComponent<Animator>() == null)
+        {
+            animationTarget.AddComponent<Animator>();
+        }
+
         foreach (Animator animator in animationTarget.GetComponentsInChildren<Animator>(true))
         {
             // The embedded clip is sampled directly so it can be paused between
