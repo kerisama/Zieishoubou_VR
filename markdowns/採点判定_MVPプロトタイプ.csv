@@ -1,0 +1,28 @@
+﻿種別,役割,ステップ,項目,行動正確性点,情報連携点,判定イベント,対象
+行動,A：通報・報告,A1,自火報受信機で警戒区域を確認,1,0,PanelChecked,AlarmPanel
+行動,A：通報・報告,A2,警戒区域図で出火場所を特定,1,1,ZoneMapChecked,ZoneMap
+行動,A：通報・報告,A3,Bへ現場確認を依頼,0,1,InspectionRequested,OfficeRadio
+行動,A：通報・報告,A4,模擬119番通報,1,1,Call119Submitted,Phone
+行動,A：通報・報告,A5,館内放送,1,1,BroadcastMade,PaSystem
+行動,A：通報・報告,A6,消防隊へ引継ぎ,1,1,HandoverToFireDept,FireDepartment
+行動,B：初期消火,B1,現場で炎・煙を確認,1,0,FireInspected,Fire
+行動,B：初期消火,B2,「火事だ」と周囲へ周知,1,0,FireShouted,Fire
+行動,B：初期消火,B3,Aへ出火場所と状況を報告,0,2,FireReported,OfficeRadio
+行動,B：初期消火,B4,消火前に退路を確保,1,0,EscapeRouteSecured,WestStair
+行動,B：初期消火,B5a,消火器を操作して3秒放射,1,0,ExtinguishResult,Extinguisher
+行動,B：初期消火,B5b,消火を断念して退避・報告,1,1,AbortReported,OfficeRadio
+行動,C：避難誘導,C1,避難経路を選択,1,0,RouteSelected,RouteBoard
+行動,C：避難誘導,C2,エレベーター利用を停止,1,0,ElevatorBlocked,Elevator
+行動,C：避難誘導,C3,客へ声掛け・引率,1,1,GuidanceShout,SalesFloor
+行動,C：避難誘導,C4,トイレの残留者を確認,1,0,RemainAreaChecked,Restroom
+行動,C：避難誘導,C5a,逃げ遅れ客を安全経路へ誘導,1,0,StragglerGuided,Restroom
+行動,C：避難誘導,C5b,Aへ避難完了を報告,1,1,EvacCompleteReported,OfficeRadio
+減点,共通,-,煙が下層まで降下した区域へ進入（SmokeLowerEntry）,-,-,安全性 -2点,1回のみ計上
+減点,共通,-,煙充満区域に10秒以上滞在（FullSmokeFailure）,-,-,安全性 -8点,訓練を強制終了
+減点,B：初期消火,-,消火不能判定後も0.8秒以上放射継続（UnsafeContinuation）,-,-,安全性 -1点,1回のみ計上
+減点,B：初期消火,-,火元から3m未満で放射（TooCloseToFire）,-,-,安全性 -1点,放射ごとに計上
+減点,B：初期消火,-,炎の根元を狙っていない（AimNotAtBase）,-,-,安全性 -1点,放射ごとに計上
+減点,C：避難誘導,-,火元側の東階段を選択（UnsafeEastRoute）,-,-,安全性 -2点,1回のみ計上
+減点,A：通報・報告,-,119番通報の内容に誤り（Call119Incorrect）,-,-,情報連携 -1点,-
+減点,A：通報・報告,-,館内放送の3要素不足（BroadcastMissingElements）,-,-,情報連携 -（3−要素数）点,出火階／避難経路／EV使用禁止
+減点,C：避難誘導,-,正面出入口への避難集中が70%超（MainExitConcentration）,-,-,行動正確性 -1点,終了時に判定

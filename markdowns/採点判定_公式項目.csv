@@ -1,0 +1,39 @@
+﻿役割,区分,コード,項目,判定条件,観測フィールド,未計測・対象外の扱い
+通報係,行動手順,R-01,火災警報を確認し火災場所を確認する,"炎に照準を合わせた火災確認操作が成立すれば達成。FireDiscovered と AlarmLocationChecked のいずれかが true なら達成、両方 null なら未計測",FireDiscovered / AlarmLocationChecked,AlarmLocationChecked は常に null（R-01で一体評価）
+通報係,行動手順,R-02,周りの客に火災発生を伝える,"客が通知範囲にいる状態で声掛け操作を行うと達成。通報係の場合は119番通報完了後の声掛けのみ有効",FireWarningGiven,-
+通報係,行動手順,R-03,119番通報を行い火災発生を伝える,"電話UIの119番通報会話を完了、またはマルチプレイで通報完了が同期されれば達成",Call119Completed,-
+通報係,情報連携,RC-01,放送・受信機から火災場所を確認する,判定ロジック未実装,AlarmLocationChecked,常に null＝未計測（分母から除外）
+通報係,情報連携,RC-02,他の従業員に火災発生と火災場所を伝える,火災位置と使用不可出口の共有操作で達成,FireLocationShared,-
+通報係,情報連携,RC-03,初期消火失敗時に館内放送を実施する,消火失敗シナリオのみ判定対象。判定ロジック未実装,FailureBroadcastMade,消火成功時は対象外／失敗時は未計測
+通報係,安全性,S-01,自身も安全な出口まで避難する,訓練完了時にプレイヤーが避難済みか,PlayerEvacuated,リザルト表示時は常に true で渡される
+初期消火係,行動手順,F-01,火災を確認してから近くの消火器を探す,"消火器取得時点で 直接の火災確認／通報係からの情報受信／共有状態 のいずれかが成立していれば達成。消火器未取得は未達成",FireKnownBeforeExtinguisherPickup,-
+初期消火係,行動手順,F-02,火元から約5m離れて消火器を使う,消火剤を炎へ当てた全地点でプレイヤーと火元の水平距離が5m以上なら達成。1回でも5m未満なら未達成,SafeExtinguishingPosition,炎に未照準なら未達成（false）
+初期消火係,行動手順,F-03,炎・煙の延焼状況と天井到達を確認する,消火不能状態の炎へ一度も放射していなければ達成,FireSpreadAssessed,炎に未照準なら未達成（false）
+初期消火係,行動手順,F-04,避難経路を確保してから消火する,初回の放射位置から Exit タグの出口まで NavMesh 経路が PathComplete なら達成,EscapeRouteSecured,炎に未照準なら未達成（false）
+初期消火係,行動手順,F-05,レバーを握り放射する,放射操作または炎への照準成立で達成,ExtinguisherDischarged,-
+初期消火係,行動手順,F-06,消火結果を確認する,訓練終了時に初期配置のすべての炎が鎮火していれば達成,ExtinguishingOutcomeConfirmed,シーンに炎がなければ未計測
+初期消火係,行動手順,F-07S,消火成功時に消火成功を他の従業員に伝える,消火成功シナリオのみ判定。鎮火後の結果報告操作で達成,ExtinguishingResultReported,消火失敗時は対象外
+初期消火係,行動手順,F-07F,消火失敗時に消火失敗と延焼状況を他の従業員に伝える,消火失敗シナリオのみ判定。失敗結果・火災位置・使用不可出口の共有操作で達成,ExtinguishingResultReported,消火成功時は対象外
+初期消火係,情報連携,FC-01,通報係の指示を受け出火場所を確認する,直接の火災確認／通報係からの状況受信／火災警報受信 のいずれかで達成,FirefighterInstructionReceived,-
+初期消火係,情報連携,FC-02,各担当へ通報・避難を指示する,火災状況の共有操作で達成,TeamsInstructed,-
+初期消火係,情報連携,FC-03,初期消火を行う,消火器の放射操作で達成,InitialExtinguishingPerformed,-
+初期消火係,情報連携,FC-04,初期消火失敗時に出火室の扉を閉鎖する,判定ロジック未実装,FireRoomDoorClosedAfterFailure,消火成功時は対象外／失敗時は未計測
+初期消火係,情報連携,FC-05,初期消火失敗時に避難誘導係と協力する,判定ロジック未実装,CooperatedWithEvacuationAfterFailure,消火成功時は対象外／失敗時は未計測
+初期消火係,安全性,S-01,危険な火勢では消火を中止する,消火不能状態の炎へ一度も放射していなければ達成,NoUnsafeExtinguishing,炎に未照準なら未計測（null）
+初期消火係,安全性,S-02,安全な距離から放射する,F-02 と同一判定（全放射地点で水平距離5m以上）,SafeExtinguishingPosition,炎に未照準なら未達成（false）
+初期消火係,安全性,S-03,退路を確保した位置から放射する,F-04 と同一判定（放射位置から出口へ NavMesh 到達可能）,EscapeRouteSecured,炎に未照準なら未達成（false）
+初期消火係,安全性,S-04,自身も安全な出口まで避難する,訓練完了時にプレイヤーが避難済みか,PlayerEvacuated,リザルト表示時は常に true で渡される
+避難誘導係,行動手順,E-00,共有された火災情報を基に危険箇所を避けて誘導する,"通報係または消火係から情報を受信済み、誘導方向が12m以内の炎方向（内積>0.35）を向いていない、誘導方向2m先から出口へ NavMesh 到達可能、の全条件を全誘導回で満たすと達成",FireInformationUsedForSafeGuidance,誘導未実施なら未達成（false）
+避難誘導係,行動手順,E-01,冷静に『火事です』などと火災発生を知らせる,客が通知範囲にいる状態での声掛け操作で達成,FireWarningGiven,-
+避難誘導係,行動手順,E-02,使用可能な避難経路を通報係と確認する,E-00 と同一判定,EvacuationRouteConfirmed,誘導未実施なら未達成（false）
+避難誘導係,行動手順,E-03,出火階と直上階を優先して避難誘導する,判定ロジック未実装,FireFloorAndAbovePrioritized,常に null＝未計測（分母から除外）
+避難誘導係,行動手順,E-04,上階の後に下階を避難誘導する,判定ロジック未実装,UpperFloorsThenLowerFloors,常に null＝未計測（分母から除外）
+避難誘導係,行動手順,E-05,逃げ遅れ・けが人を確認する,訓練終了時にシーン内へ未避難の客が残っていなければ達成,StragglersAndInjuriesChecked,客が0人なら未計測
+避難誘導係,行動手順,E-06,避難方向を示して客を安全に避難させる,誘導操作の実施・客全員の避難完了・負傷者0 の3条件すべてで達成,CustomersSafelyEvacuatedAfterDirection,客が0人なら未計測
+避難誘導係,情報連携,EC-01,初期消火担当から指示を受ける,通報係からの状況受信／消火結果の受信／火災警報受信 のいずれかで達成,EvacuationInstructionReceived,-
+避難誘導係,情報連携,EC-02,出火階の避難誘導を開始する,客への誘導操作を1回以上実施で達成,FireFloorEvacuationStarted,-
+避難誘導係,情報連携,EC-03,初期消火失敗時に直上階を避難誘導する,判定ロジック未実装,AboveFloorEvacuatedAfterFailure,消火成功時は対象外／失敗時は未計測
+避難誘導係,安全性,S-01,すべての客を避難させる,避難済み客数が総数以上かつ負傷者0 で達成,AllCustomersEvacuated,客が0人なら未計測
+避難誘導係,安全性,S-02,けが人を出さずに避難させる,負傷（死亡状態）の客が0人で達成,NoCustomerIncapacitated,客が0人なら未計測
+避難誘導係,安全性,S-03,自身も安全な出口まで避難する,訓練完了時にプレイヤーが避難済みか,PlayerEvacuated,リザルト表示時は常に true で渡される
+共通,対応時間,T-01,訓練完了まで180秒以内,所要時間180秒以内で達成。得点は段階式（別表参照）,ElapsedSeconds,常に計測対象

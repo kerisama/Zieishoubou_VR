@@ -268,8 +268,8 @@ namespace VRTraining.MVP.Tests
                 Is.EqualTo(OfficialCriterionState.Achieved));
         }
 
-        [TestCase(false, "F-09S", "F-09F")]
-        [TestCase(true, "F-09F", "F-09S")]
+        [TestCase(false, "F-07S", "F-07F")]
+        [TestCase(true, "F-07F", "F-07S")]
         public void OfficialTraining_FirefighterScoresTheReportedOutcome(
             bool fireFailure,
             string achievedCode,

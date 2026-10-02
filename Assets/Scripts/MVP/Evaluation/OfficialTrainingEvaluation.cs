@@ -48,8 +48,6 @@ namespace VRTraining.MVP
         public bool? SafeExtinguishingPosition;
         public bool? FireSpreadAssessed;
         public bool? EscapeRouteSecured;
-        public bool? SafetyPinPulled;
-        public bool? NozzleAimed;
         public bool? ExtinguisherDischarged;
         public bool? ExtinguishingOutcomeConfirmed;
         public bool? ExtinguishingResultReported;
@@ -306,18 +304,14 @@ namespace VRTraining.MVP
             Add(procedure, "F-04", "避難経路を確保してから消火する",
                 observation.EscapeRouteSecured,
                 "放射位置から出口へのNavMesh経路で判定");
-            Add(procedure, "F-05", "安全ピンを引き抜く",
-                observation.SafetyPinPulled);
-            Add(procedure, "F-06", "ノズルを取り出し、炎へ向ける",
-                observation.NozzleAimed);
-            Add(procedure, "F-07", "レバーを握り、放射する",
+            Add(procedure, "F-05", "レバーを握り、放射する",
                 observation.ExtinguisherDischarged);
-            Add(procedure, "F-08", "消火結果を確認する",
+            Add(procedure, "F-06", "消火結果を確認する",
                 observation.ExtinguishingOutcomeConfirmed,
                 "訓練終了時の火災状態から判定");
             AddConditional(
                 procedure,
-                "F-09S",
+                "F-07S",
                 "消火成功時、消火成功を他の従業員に伝える",
                 observation.FireFailure.HasValue
                     ? (bool?)!observation.FireFailure.Value
@@ -326,7 +320,7 @@ namespace VRTraining.MVP
                 "消火失敗のため対象外");
             AddConditional(
                 procedure,
-                "F-09F",
+                "F-07F",
                 "消火失敗時、消火失敗と延焼状況を他の従業員に伝える",
                 observation.FireFailure,
                 observation.ExtinguishingResultReported,

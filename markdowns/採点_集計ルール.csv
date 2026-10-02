@@ -1,0 +1,19 @@
+﻿分類,項目,値,説明,定義場所
+重み,行動手順（Procedure）,0.35,総合スコアへの重み,OfficialTrainingEvaluator.ProcedureWeight
+重み,情報連携（Coordination）,0.25,総合スコアへの重み,OfficialTrainingEvaluator.CoordinationWeight
+重み,安全性（Safety）,0.25,総合スコアへの重み,OfficialTrainingEvaluator.SafetyWeight
+重み,対応時間（ResponseTime）,0.15,総合スコアへの重み,OfficialTrainingEvaluator.ResponseTimeWeight
+区分スコア,算出式,達成数 ÷ 計測数 × 100,"未計測（NotMeasured）と対象外（NotApplicable）は分母から除外。計測数0の区分は未採点となり総合から除外",FinalizeMeasuredSection
+総合スコア,算出式,Σ(区分スコア×重み) ÷ Σ(採点された区分の重み),未採点区分がある場合は残りの重みで正規化,CalculateOverall
+総合スコア,丸め,小数第1位,Mathf.Round(value*10)/10,RoundOneDecimal
+安全ゲート,発動条件,安全性スコア < 60点,安全性が採点済みかつ60点未満のとき発動,SafetyGateThreshold
+安全ゲート,効果,総合スコアを59点で上限,リザルト見出しに「（安全上限適用）」を表示,SafetyGateOverallCap
+対応時間,180秒以下,100点,段階式しきい値,CalculateResponseTimeScore
+対応時間,181〜240秒,88点,段階式しきい値,CalculateResponseTimeScore
+対応時間,241〜300秒,75点,段階式しきい値,CalculateResponseTimeScore
+対応時間,301〜420秒,60点,段階式しきい値,CalculateResponseTimeScore
+対応時間,421秒以上,40点,段階式しきい値,CalculateResponseTimeScore
+判定状態,Achieved（達成）,分子・分母に算入,条件を満たした,OfficialCriterionState
+判定状態,Missed（未達成）,分母のみに算入,条件を満たさなかった,OfficialCriterionState
+判定状態,NotMeasured（未計測）,分母から除外,現在のゲーム操作では判定できない,OfficialCriterionState
+判定状態,NotApplicable（対象外）,分母から除外,シナリオ分岐により判定対象にならない,OfficialCriterionState

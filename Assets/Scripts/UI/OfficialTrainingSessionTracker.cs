@@ -314,8 +314,6 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
             SafeExtinguishingPosition = safeExtinguishingPosition,
             FireSpreadAssessed = fireSpreadAssessed,
             EscapeRouteSecured = escapeRouteSecured,
-            SafetyPinPulled = null,
-            NozzleAimed = null,
             ExtinguisherDischarged = extinguisherDischarged,
             ExtinguishingOutcomeConfirmed = fireObserved
                 ? (bool?)allFiresExtinguished
