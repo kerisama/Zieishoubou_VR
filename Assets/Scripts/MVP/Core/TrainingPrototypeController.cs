@@ -22,7 +22,6 @@ namespace VRTraining.MVP
         }
 
         [SerializeField, Tooltip("未指定時は設計書 v2.1 の既定値を使用します")]
-        ScoreCriteria scoreCriteria;
 
         ScenarioData scenario;
         TrainingWorld world;
@@ -33,7 +32,7 @@ namespace VRTraining.MVP
         CommunicationEventBus communicationBus;
         ScreenMode screenMode = ScreenMode.RoleSelect;
         ScreenMode modeBeforePause = ScreenMode.Playing;
-        ScoreResult scoreResult;
+        OfficialTrainingResult scoreResult;
         float sessionStartTime;
         float movementSpeed = 1.4f;
         VignetteStrength vignetteStrength = VignetteStrength.Weak;
@@ -82,15 +81,6 @@ namespace VRTraining.MVP
             Application.targetFrameRate = 120;
             QualitySettings.vSyncCount = 0;
             scenario = ScenarioLoader.LoadS01OrDefault();
-            if (scoreCriteria == null)
-            {
-                scoreCriteria = Resources.Load<ScoreCriteria>("ScoreCriteria/S01ScoreCriteria");
-            }
-            if (scoreCriteria != null && !scoreCriteria.HasValidWeights)
-            {
-                Debug.LogError("ScoreCriteria category weights must add up to 1.0. Built-in values will be used.");
-                scoreCriteria = null;
-            }
             world = TrainingWorldBuilder.Build(transform, scenario);
             CreatePlayer();
             SetCursorForUi(true);
@@ -899,8 +889,14 @@ namespace VRTraining.MVP
                 },
                 reason == SessionEndReason.Completed);
 
-            scoreResult = EvaluationEngine.Evaluate(State, scoreCriteria);
-            Logger?.WriteReports(State, scoreResult);
+            OfficialTrainingObservation observation = PrototypeObservationBuilder.Build(State);
+            scoreResult = observation != null
+                ? OfficialTrainingEvaluator.Evaluate(observation)
+                : null;
+            if (scoreResult != null)
+            {
+                Logger?.WriteReports(State, scoreResult);
+            }
             Logger?.Dispose();
             Logger = null;
             screenMode = ScreenMode.Results;
@@ -1368,7 +1364,7 @@ namespace VRTraining.MVP
 
         void DrawResults()
         {
-            if (State == null || scoreResult == null) return;
+            if (State == null) return;
             float width = Mathf.Min(980f, Screen.width - 36f);
             float height = Mathf.Min(800f, Screen.height - 36f);
             GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height), GUI.skin.box);
@@ -1376,34 +1372,90 @@ namespace VRTraining.MVP
             GUILayout.Label("終了：" + EndReasonName(State.EndReason) + "　 所要時間：" + FormatTime(State.ElapsedTime) +
                             "　 避難：" + State.Evacuated + "/" + State.CustomerTotal, centeredStyle);
             GUILayout.Space(10f);
-            GUILayout.Label("総合スコア  " + scoreResult.Overall.ToString("0.0") + " / 100", titleStyle);
-            DrawScoreBar("行動正確性", scoreResult.Accuracy, new Color(0.2f, 0.66f, 0.95f));
-            DrawScoreBar("情報連携", scoreResult.Coordination, new Color(0.35f, 0.78f, 0.48f));
-            DrawScoreBar("安全性", scoreResult.Safety, new Color(0.95f, 0.46f, 0.18f));
-            DrawScoreBar("対応時間", scoreResult.ResponseTime, new Color(0.76f, 0.55f, 0.92f));
-            GUILayout.Label("連携指標スコア：" + scoreResult.CoordinationScore.ToString("0.0") +
-                            "　 待機時間：" + State.WaitTime.ToString("0.0") + "秒", headingStyle);
+
+            if (scoreResult == null)
+            {
+                GUILayout.Label("この役割は採点対象外です。", headingStyle);
+                GUILayout.Label("ログ出力先：" + sessionLogPath, smallStyle);
+                GUILayout.EndArea();
+                return;
+            }
+
+            GUILayout.Label(
+                scoreResult.HasLearningScore
+                    ? "学習点  " + scoreResult.LearningScore.ToString("0.0") + " / 100" +
+                      (scoreResult.IsLearningScoreConfirmed ? string.Empty : "（参考値・未確定）")
+                    : "学習点  未採点（計測不足）",
+                titleStyle);
+            GUILayout.Label(
+                "安全判定：" + SafetyVerdictName(scoreResult.SafetyVerdict) +
+                "　 時間評価：" + TimeVerdictName(scoreResult.TimeVerdict),
+                headingStyle);
+            GUILayout.Label(
+                "学習点は行動手順と情報連携のみで構成します。安全性と対応時間は独立に判定します。",
+                smallStyle);
             GUILayout.Space(8f);
 
             resultScroll = GUILayout.BeginScrollView(resultScroll, GUILayout.ExpandHeight(true));
-            GUILayout.Label("担当手順", headingStyle);
-            for (int i = 0; i < scoreResult.Checklist.Count; i++)
+            for (int s = 0; s < scoreResult.Sections.Count; s++)
             {
-                ChecklistResult item = scoreResult.Checklist[i];
-                GUILayout.Label((item.Completed ? "✓ " : "✗ ") + item.Definition.Step + " " + item.Definition.Label +
-                                (item.Completed ? "  " + FormatTime(item.Timestamp) : "  未実施"), labelStyle);
+                OfficialScoreSection section = scoreResult.Sections[s];
+                GUILayout.Label(section.DisplayName + "　" + SectionSummary(section), headingStyle);
+                if (section.IsApplicable)
+                {
+                    DrawScoreBar(
+                        "観測済み達成率",
+                        section.HasObservedRate ? section.ObservedAchievementRate : 0f,
+                        new Color(0.2f, 0.66f, 0.95f));
+                    DrawScoreBar(
+                        "計測充足率",
+                        section.MeasurementCoverage,
+                        new Color(0.76f, 0.55f, 0.92f));
+                }
+
+                for (int i = 0; i < section.Criteria.Count; i++)
+                {
+                    OfficialCriterionResult criterion = section.Criteria[i];
+                    GUILayout.Label(
+                        CriterionMark(criterion.State) + " [" + criterion.Code + "] " +
+                        criterion.Label +
+                        (criterion.Aggregated ? string.Empty : "（集計外）") +
+                        (criterion.SafetyCritical ? "（安全必須）" : string.Empty),
+                        labelStyle);
+                    if (!string.IsNullOrEmpty(criterion.Evidence))
+                    {
+                        GUILayout.Label("　　" + criterion.Evidence, smallStyle);
+                    }
+                }
+
+                GUILayout.Space(8f);
             }
 
-            GUILayout.Space(10f);
             GUILayout.Label("役割間連携タイムライン", headingStyle);
             DrawCoordinationTimeline();
             GUILayout.Label("橙：プレイヤーの前提条件待ち　縦線：各役割の行動実施時刻", smallStyle);
             GUILayout.Space(10f);
-            GUILayout.Label("改善フィードバック", headingStyle);
-            for (int i = 0; i < scoreResult.Improvements.Count; i++)
+
+            if (scoreResult.SafetyRetrainingItems.Count > 0)
             {
-                GUILayout.Label("・" + scoreResult.Improvements[i], labelStyle);
+                GUILayout.Label("安全：要再訓練", headingStyle);
+                for (int i = 0; i < scoreResult.SafetyRetrainingItems.Count; i++)
+                {
+                    OfficialCriterionResult item = scoreResult.SafetyRetrainingItems[i];
+                    GUILayout.Label("・[" + item.Code + "] " + item.Label, labelStyle);
+                }
             }
+
+            if (scoreResult.SafetyUnmeasuredItems.Count > 0)
+            {
+                GUILayout.Label("安全：評価未完了（未計測）", headingStyle);
+                for (int i = 0; i < scoreResult.SafetyUnmeasuredItems.Count; i++)
+                {
+                    OfficialCriterionResult item = scoreResult.SafetyUnmeasuredItems[i];
+                    GUILayout.Label("・[" + item.Code + "] " + item.Label, labelStyle);
+                }
+            }
+
             GUILayout.EndScrollView();
 
             GUILayout.Label("ログ出力先：" + sessionLogPath, smallStyle);
@@ -1419,6 +1471,51 @@ namespace VRTraining.MVP
             if (GUILayout.Button("終了", buttonStyle, GUILayout.Height(40f))) Application.Quit();
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
+        }
+
+        static string SectionSummary(OfficialScoreSection section)
+        {
+            if (!section.IsApplicable) return "集計対象なし";
+            string head = section.IsConfirmed
+                ? section.ObservedAchievementRate.ToString("0.0") + " / 100"
+                : section.HasObservedRate
+                    ? "未確定（参考 " + section.ObservedAchievementRate.ToString("0.0") + "）"
+                    : "未採点";
+            return head + "　達成 " + section.AchievedCount +
+                   " / 計測 " + section.MeasuredCount +
+                   " / 適用 " + section.ApplicableCount;
+        }
+
+        static string CriterionMark(OfficialCriterionState state)
+        {
+            switch (state)
+            {
+                case OfficialCriterionState.Achieved: return "○";
+                case OfficialCriterionState.Missed: return "×";
+                case OfficialCriterionState.NotApplicable: return "－";
+                default: return "？";
+            }
+        }
+
+        static string SafetyVerdictName(OfficialSafetyVerdict verdict)
+        {
+            switch (verdict)
+            {
+                case OfficialSafetyVerdict.Confirmed: return "確認済み";
+                case OfficialSafetyVerdict.RetrainingRequired: return "要再訓練";
+                case OfficialSafetyVerdict.EvaluationIncomplete: return "評価未完了";
+                default: return "未評価";
+            }
+        }
+
+        static string TimeVerdictName(OfficialTimeVerdict verdict)
+        {
+            switch (verdict)
+            {
+                case OfficialTimeVerdict.WithinTargets: return "目標内";
+                case OfficialTimeVerdict.ImprovementRequired: return "要改善";
+                default: return "未評価";
+            }
         }
 
         void DrawScoreBar(string label, float value, Color color)

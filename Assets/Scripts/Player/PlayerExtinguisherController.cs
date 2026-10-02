@@ -161,6 +161,12 @@ public class PlayerExtinguisherController : MonoBehaviour
             return;
         }
 
+        // F-05 の操作順序判定のため、確定した準備段階を毎フレーム記録する。
+        OfficialTrainingSessionTracker.TryRecordExtinguisherPreparation(
+            transform,
+            extinguisherAnimation.IsPinPulled,
+            extinguisherAnimation.IsReadyToDischarge);
+
         // 左クリック1回目で安全ピンを抜き、2回目でホースを抜く。
         // 取得したフレームは上の分岐を通らないので、拾った直後に
         // ピン抜きまで進んでしまうことはない。

@@ -131,16 +131,18 @@ namespace VRTraining.MVP
             }));
         }
 
-        public void WriteReports(TrainingSessionState state, ScoreResult score)
+        public void WriteReports(
+            TrainingSessionState state,
+            OfficialTrainingResult result)
         {
-            if (disposed || state == null || score == null) return;
+            if (disposed || state == null || result == null) return;
 
             var utf8 = new UTF8Encoding(false);
             using (var writer = new StreamWriter(
                        Path.Combine(SessionDirectory, "session_summary.csv"), false, utf8))
             {
                 writer.WriteLine(
-                    "sessionId,scenario,mode,playerRole,endReason,duration,evacuated,remaining,incapacitated,overallScore,movementSpeed,vignetteStrength,turnMode,randomSeed");
+                    "sessionId,scenario,mode,playerRole,endReason,duration,evacuated,remaining,incapacitated,learningScore,learningScoreConfirmed,safetyVerdict,timeVerdict,movementSpeed,vignetteStrength,turnMode,randomSeed");
                 writer.WriteLine(string.Join(",", new[]
                 {
                     Csv(state.SessionId),
@@ -152,7 +154,10 @@ namespace VRTraining.MVP
                     state.Evacuated.ToString(Invariant),
                     state.Remaining.ToString(Invariant),
                     state.Incapacitated.ToString(Invariant),
-                    Number(score.Overall),
+                    result.HasLearningScore ? Number(result.LearningScore) : string.Empty,
+                    result.IsLearningScoreConfirmed ? "1" : "0",
+                    Csv(result.SafetyVerdict.ToString()),
+                    Csv(result.TimeVerdict.ToString()),
                     Number(state.MovementSpeed),
                     Csv(state.VignetteStrength.ToString()),
                     Csv(state.TurnMode.ToString()),
@@ -163,71 +168,92 @@ namespace VRTraining.MVP
             using (var writer = new StreamWriter(
                        Path.Combine(SessionDirectory, "score_detail.csv"), false, utf8))
             {
-                writer.WriteLine("rowType,id,label,raw,max,normalized,completed,timestamp,actorType");
-                WriteCategory(writer, "Accuracy", "行動正確性", score.AccuracyRaw, score.AccuracyMax, score.Accuracy);
-                WriteCategory(writer, "Coordination", "情報連携", score.CoordinationRaw, score.CoordinationMax, score.Coordination);
-                WriteCategory(writer, "Safety", "安全性", score.SafetyRaw, score.SafetyMax, score.Safety);
-                WriteCategory(writer, "Time", "対応時間", score.ResponseTime, 100f, score.ResponseTime);
-                for (int i = 0; i < score.Checklist.Count; i++)
+                writer.WriteLine(
+                    "rowType,dimension,code,label,state,aggregated,safetyCritical,applicableCount,measuredCount,achievedCount,observedAchievementRate,measurementCoverage,confirmed,evidence");
+                for (int s = 0; s < result.Sections.Count; s++)
                 {
-                    ChecklistResult item = score.Checklist[i];
+                    OfficialScoreSection section = result.Sections[s];
                     writer.WriteLine(string.Join(",", new[]
                     {
-                        "action",
-                        Csv(item.Definition.Id.ToString()),
-                        Csv(item.Definition.Step + " " + item.Definition.Label),
+                        "section",
+                        Csv(section.Dimension.ToString()),
+                        string.Empty,
+                        Csv(section.DisplayName),
                         string.Empty,
                         string.Empty,
                         string.Empty,
-                        item.Completed ? "1" : "0",
-                        item.Completed ? Number(item.Timestamp) : string.Empty,
-                        Csv(item.ActorType)
+                        section.ApplicableCount.ToString(Invariant),
+                        section.MeasuredCount.ToString(Invariant),
+                        section.AchievedCount.ToString(Invariant),
+                        section.HasObservedRate
+                            ? Number(section.ObservedAchievementRate)
+                            : string.Empty,
+                        section.IsApplicable
+                            ? Number(section.MeasurementCoverage)
+                            : string.Empty,
+                        section.IsConfirmed ? "1" : "0",
+                        string.Empty
                     }));
+
+                    for (int i = 0; i < section.Criteria.Count; i++)
+                    {
+                        OfficialCriterionResult criterion = section.Criteria[i];
+                        writer.WriteLine(string.Join(",", new[]
+                        {
+                            "criterion",
+                            Csv(section.Dimension.ToString()),
+                            Csv(criterion.Code),
+                            Csv(criterion.Label),
+                            Csv(criterion.State.ToString()),
+                            criterion.Aggregated ? "1" : "0",
+                            criterion.SafetyCritical ? "1" : "0",
+                            string.Empty,
+                            string.Empty,
+                            string.Empty,
+                            string.Empty,
+                            string.Empty,
+                            string.Empty,
+                            Csv(criterion.Evidence)
+                        }));
+                    }
                 }
             }
 
             using (var writer = new StreamWriter(
-                       Path.Combine(SessionDirectory, "coordination.csv"), false, utf8))
+                       Path.Combine(SessionDirectory, "outcome.csv"), false, utf8))
             {
+                // 行動評価とは別の結果記録。不明は空欄のままにし、0人として記録しない。
                 writer.WriteLine(
-                    "inspectionReportDelay,broadcastDelay,abortReportDelay,shareScore,missingActions,missingScore,duplicateActions,duplicateScore,waitTime,waitScore,coordinationScore");
+                    "scenarioStart,alarm,call,discharge,evacuationStart,evacuationComplete,handover,guided,evacuated,remaining,unknown,injured,dead");
+                OfficialTrainingTimeline timeline = result.Timeline;
+                OfficialOutcomeRecord outcome = result.Outcome;
                 writer.WriteLine(string.Join(",", new[]
                 {
-                    Number(score.ShareDelayInspection),
-                    Number(score.ShareDelayBroadcast),
-                    Number(score.ShareDelayAbort),
-                    Number(score.ShareScore * 100f),
-                    score.MissingActions.ToString(Invariant),
-                    Number(score.MissingScore * 100f),
-                    score.DuplicateActions.ToString(Invariant),
-                    Number(score.DuplicateScore * 100f),
-                    Number(state.WaitTime),
-                    Number(score.WaitScore * 100f),
-                    Number(score.CoordinationScore)
+                    Optional(timeline?.ScenarioStart),
+                    Optional(timeline?.Alarm),
+                    Optional(timeline?.Call),
+                    Optional(timeline?.Discharge),
+                    Optional(timeline?.EvacuationStart),
+                    Optional(timeline?.EvacuationComplete),
+                    Optional(timeline?.Handover),
+                    Optional(outcome?.Guided),
+                    Optional(outcome?.Evacuated),
+                    Optional(outcome?.Remaining),
+                    Optional(outcome?.Unknown),
+                    Optional(outcome?.Injured),
+                    Optional(outcome?.Dead)
                 }));
             }
         }
 
-        static void WriteCategory(
-            StreamWriter writer,
-            string id,
-            string label,
-            float raw,
-            float maximum,
-            float normalized)
+        static string Optional(float? value)
         {
-            writer.WriteLine(string.Join(",", new[]
-            {
-                "category",
-                id,
-                Csv(label),
-                Number(raw),
-                Number(maximum),
-                Number(normalized),
-                string.Empty,
-                string.Empty,
-                string.Empty
-            }));
+            return value.HasValue ? Number(value.Value) : string.Empty;
+        }
+
+        static string Optional(int? value)
+        {
+            return value.HasValue ? value.Value.ToString(Invariant) : string.Empty;
         }
 
         public void Dispose()

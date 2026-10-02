@@ -13,19 +13,9 @@ namespace VRTraining.MVP.Editor
     {
         public const string ScenePath =
             "Assets/Scenes/SampleScene/VRTrainingMVP.unity";
-        public const string ScoreCriteriaPath =
-            "Assets/Resources/ScoreCriteria/S01ScoreCriteria.asset";
-
-        [InitializeOnLoadMethod]
-        static void EnsureDefaultAssetsAfterReload()
-        {
-            EnsureScoreCriteriaAsset();
-        }
-
         [MenuItem("VR Training MVP/Create Prototype Scene")]
         public static void CreatePrototypeScene()
         {
-            EnsureScoreCriteriaAsset();
             string sceneDirectory = Path.GetDirectoryName(ScenePath);
             if (!string.IsNullOrEmpty(sceneDirectory))
             {
@@ -63,20 +53,6 @@ namespace VRTraining.MVP.Editor
 
             scenes.Add(new EditorBuildSettingsScene(scenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
-        }
-
-        static void EnsureScoreCriteriaAsset()
-        {
-            if (AssetDatabase.LoadAssetAtPath<ScoreCriteria>(ScoreCriteriaPath) != null)
-            {
-                return;
-            }
-
-            string directory = Path.GetDirectoryName(ScoreCriteriaPath);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            var criteria = ScriptableObject.CreateInstance<ScoreCriteria>();
-            AssetDatabase.CreateAsset(criteria, ScoreCriteriaPath);
-            AssetDatabase.SaveAssets();
         }
 
         [MenuItem("VR Training MVP/Build Windows Prototype")]

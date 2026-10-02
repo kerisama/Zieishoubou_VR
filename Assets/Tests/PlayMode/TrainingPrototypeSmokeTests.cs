@@ -134,10 +134,16 @@ namespace VRTraining.MVP.Tests
 
                 Assert.That(controller.State.HandedOver, Is.True, playerRole.ToString());
                 Assert.That(controller.State.EndReason, Is.EqualTo(SessionEndReason.Completed), playerRole.ToString());
-                ScoreResult score = EvaluationEngine.Evaluate(controller.State);
-                Assert.That(score.Accuracy, Is.EqualTo(100f), playerRole.ToString());
-                Assert.That(score.Coordination, Is.EqualTo(100f), playerRole.ToString());
-                Assert.That(score.Safety, Is.EqualTo(100f), playerRole.ToString());
+                OfficialTrainingResult score = OfficialTrainingEvaluator.Evaluate(
+                    PrototypeObservationBuilder.Build(controller.State));
+                Assert.That(score.SafetyRetrainingItems.Count, Is.EqualTo(0),
+                    playerRole.ToString());
+                OfficialScoreSection procedure = score.GetSection(
+                    OfficialScoreDimension.Procedure);
+                Assert.That(procedure.MeasuredCount, Is.GreaterThan(0),
+                    playerRole.ToString());
+                Assert.That(procedure.AchievedCount, Is.EqualTo(procedure.MeasuredCount),
+                    playerRole.ToString());
 
                 string logDirectory = Path.GetFullPath(Path.Combine(
                     Application.dataPath, "..", "Data", "Logs", sessionId));
@@ -145,15 +151,15 @@ namespace VRTraining.MVP.Tests
                 Assert.That(File.Exists(Path.Combine(logDirectory, "snapshots.csv")), Is.True);
                 Assert.That(File.Exists(Path.Combine(logDirectory, "session_summary.csv")), Is.True);
                 Assert.That(File.Exists(Path.Combine(logDirectory, "score_detail.csv")), Is.True);
-                Assert.That(File.Exists(Path.Combine(logDirectory, "coordination.csv")), Is.True);
+                Assert.That(File.Exists(Path.Combine(logDirectory, "outcome.csv")), Is.True);
                 string events = File.ReadAllText(Path.Combine(logDirectory, "events.jsonl"));
                 StringAssert.Contains("\"eventType\":\"CommMessageSent\"", events);
                 StringAssert.Contains("\"eventType\":\"CommMessageReceived\"", events);
                 string summary = File.ReadAllText(Path.Combine(logDirectory, "session_summary.csv"));
                 StringAssert.Contains("movementSpeed,vignetteStrength,turnMode,randomSeed", summary);
                 StringAssert.Contains(",Weak,Snap45,20260816", summary);
-                string coordination = File.ReadAllText(Path.Combine(logDirectory, "coordination.csv"));
-                StringAssert.Contains("duplicateActions,duplicateScore", coordination);
+                string outcome = File.ReadAllText(Path.Combine(logDirectory, "outcome.csv"));
+                StringAssert.Contains("guided,evacuated,remaining,unknown,injured,dead", outcome);
                 yield return null;
             }
         }

@@ -528,19 +528,18 @@ public sealed class GameSceneUIController : MonoBehaviour
         float elapsedSeconds = GetElapsedTime();
         bool synchronizedCallCompleted = GameMultiplayerController.IsActive &&
                                          GameMultiplayerController.Instance.IsReportCompleted;
+        bool playerEvacuated = HasPlayerReachedExit();
         OfficialTrainingObservation observation = trainingTracker != null
             ? trainingTracker.Capture(
                 ToOfficialRole(TitleSceneController.SelectedRole),
                 elapsedSeconds,
-                true,
+                playerEvacuated,
                 synchronizedCallCompleted)
-            : CreateFallbackObservation(elapsedSeconds);
+            : CreateFallbackObservation(elapsedSeconds, playerEvacuated);
         OfficialTrainingResult evaluation = OfficialTrainingEvaluator.Evaluate(observation);
 
         PauseForResult();
-        resultTitleText.text = GetRoleDisplayName(TitleSceneController.SelectedRole) +
-                               "：総合 " + evaluation.Overall.ToString("0.0") + " / 100" +
-                               (evaluation.SafetyGateApplied ? "（安全上限適用）" : string.Empty);
+        resultTitleText.text = BuildResultTitle(evaluation);
 
         for (int index = 0; index < resultScoreTexts.Length; index++)
         {
@@ -1547,6 +1546,60 @@ public sealed class GameSceneUIController : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 学習点に安全判定・時間評価を併記する。学習点だけで合否は示さない。
+    /// </summary>
+    static string BuildResultTitle(OfficialTrainingResult evaluation)
+    {
+        var builder = new StringBuilder();
+        builder.Append(GetRoleDisplayName(TitleSceneController.SelectedRole))
+            .Append("　学習点 ");
+        if (!evaluation.HasLearningScore)
+        {
+            builder.Append("未採点（計測不足）");
+        }
+        else
+        {
+            builder.Append(evaluation.LearningScore.ToString("0.0")).Append(" / 100");
+            if (!evaluation.IsLearningScoreConfirmed)
+            {
+                builder.Append("（参考値・未確定）");
+            }
+        }
+
+        builder.Append("　安全 ").Append(GetSafetyVerdictText(evaluation.SafetyVerdict));
+        builder.Append("　時間 ").Append(GetTimeVerdictText(evaluation.TimeVerdict));
+        return builder.ToString();
+    }
+
+    static string GetSafetyVerdictText(OfficialSafetyVerdict verdict)
+    {
+        switch (verdict)
+        {
+            case OfficialSafetyVerdict.Confirmed:
+                return "<color=#66E08A>確認済み</color>";
+            case OfficialSafetyVerdict.RetrainingRequired:
+                return "<color=#FF7B72>要再訓練</color>";
+            case OfficialSafetyVerdict.EvaluationIncomplete:
+                return "<color=#F2C94C>評価未完了</color>";
+            default:
+                return "<color=#AAB2BF>未評価</color>";
+        }
+    }
+
+    static string GetTimeVerdictText(OfficialTimeVerdict verdict)
+    {
+        switch (verdict)
+        {
+            case OfficialTimeVerdict.WithinTargets:
+                return "<color=#66E08A>目標内</color>";
+            case OfficialTimeVerdict.ImprovementRequired:
+                return "<color=#F2C94C>要改善</color>";
+            default:
+                return "<color=#AAB2BF>未評価</color>";
+        }
+    }
+
     static string BuildResultSectionText(
         OfficialScoreSection section,
         bool includeDisclaimer)
@@ -1555,18 +1608,37 @@ public sealed class GameSceneUIController : MonoBehaviour
         builder.Append("<size=37.8><b>")
             .Append(section.DisplayName)
             .Append("　");
-        if (section.IsScored)
+        if (!section.IsApplicable)
         {
-            builder.Append(section.Score.ToString("0.0"))
-                .Append(" / 100</b></size>")
-                .Append("　達成 ")
-                .Append(section.AchievedCount)
-                .Append(" / ")
-                .Append(section.MeasuredCount);
+            builder.Append("集計対象なし</b></size>");
+        }
+        else if (section.IsConfirmed)
+        {
+            builder.Append(section.ObservedAchievementRate.ToString("0.0"))
+                .Append(" / 100</b></size>");
+        }
+        else if (section.HasObservedRate)
+        {
+            builder.Append("未確定</b></size>")
+                .Append("　参考 ")
+                .Append(section.ObservedAchievementRate.ToString("0.0"));
         }
         else
         {
-            builder.Append("採点対象なし</b></size>");
+            builder.Append("未採点</b></size>");
+        }
+
+        if (section.IsApplicable)
+        {
+            builder.Append("　達成 ")
+                .Append(section.AchievedCount)
+                .Append(" / 計測 ")
+                .Append(section.MeasuredCount)
+                .Append(" / 適用 ")
+                .Append(section.ApplicableCount)
+                .Append("　計測充足率 ")
+                .Append(section.MeasurementCoverage.ToString("0.0"))
+                .Append('%');
         }
 
         for (int i = 0; i < section.Criteria.Count; i++)
@@ -1578,11 +1650,20 @@ public sealed class GameSceneUIController : MonoBehaviour
                 .Append(criterion.Code)
                 .Append("] ")
                 .Append(criterion.Label);
+            if (!criterion.Aggregated)
+            {
+                builder.Append(" <size=20><color=#8A94A6>[集計外]</color></size>");
+            }
 
-            if (!string.IsNullOrEmpty(criterion.Detail))
+            if (criterion.SafetyCritical)
+            {
+                builder.Append(" <size=20><color=#F2C94C>[安全必須]</color></size>");
+            }
+
+            if (!string.IsNullOrEmpty(criterion.Evidence))
             {
                 builder.Append(" <size=22.4><color=#B8C1CC>（")
-                    .Append(criterion.Detail)
+                    .Append(criterion.Evidence)
                     .Append("）</color></size>");
             }
         }
@@ -1592,8 +1673,9 @@ public sealed class GameSceneUIController : MonoBehaviour
             builder.Append(
                 "\n\n<size=21><color=#B8C1CC>" +
                 "基準参照：広島市 自衛消防訓練資料／東京消防庁 防火管理体制指導マニュアル・行動チェック表\n" +
-                "「？」は現在の操作では判定できないため得点分母から除外。「－」は今回の状況では対象外。\n" +
-                "※配点・時間閾値は本シミュレーション用で、公的な合否判定や法定訓練の代替ではありません。" +
+                "「？」は計測できないため区分点の分子・分母から除外。「－」は今回の状況では適用なし。\n" +
+                "学習点は行動手順と情報連携のみで構成し、安全性と対応時間は独立に判定する。\n" +
+                "※本仕様は公的資料を参考にした独自の教材評価で、法定訓練の実施や公的認定の証明ではありません。" +
                 "</color></size>");
         }
 
@@ -1629,14 +1711,23 @@ public sealed class GameSceneUIController : MonoBehaviour
         }
     }
 
-    static OfficialTrainingObservation CreateFallbackObservation(float elapsedSeconds)
+    static OfficialTrainingObservation CreateFallbackObservation(
+        float elapsedSeconds,
+        bool playerEvacuated)
     {
-        return new OfficialTrainingObservation
+        // 観測器がない場合は、確実に判定できる自身の避難だけを記録する。
+        var observation = new OfficialTrainingObservation
         {
             Role = ToOfficialRole(TitleSceneController.SelectedRole),
-            ElapsedSeconds = elapsedSeconds,
-            PlayerEvacuated = true
+            ElapsedSeconds = elapsedSeconds
         };
+        string evidence = playerEvacuated
+            ? "安全区域（出口）への到達を確認"
+            : "安全区域への到達を確認できず";
+        observation.Record("S-01", playerEvacuated, evidence);
+        observation.Record("S-03", playerEvacuated, evidence);
+        observation.Record("S-04", playerEvacuated, evidence);
+        return observation;
     }
 
     static bool WasEscapePressed()

@@ -52,24 +52,48 @@ namespace VRTraining.MVP.Tests
         }
 
         [Test]
-        public void SafetyGate_CapsOverallScoreAt59()
+        public void Prototype_UnsafeGuidanceMarksSafetyRetrainingWithoutCappingTheScore()
         {
             var state = NewState(TrainingRole.EvacuationGuide);
+            state.Fire.EastRouteBlocked = true;
             CompleteThroughFireReport(state);
             Complete(state, RoleActionId.SelectRoute, "East", "Player");
-            Complete(state, RoleActionId.BlockElevator, null, "Player");
             Complete(state, RoleActionId.GuideCustomers, null, "Player");
             Complete(state, RoleActionId.SearchRemaining, null, "Player");
-            Complete(state, RoleActionId.GuideStraggler, null, "Player");
-            state.UpdateCustomerCounts(state.CustomerTotal, 0, 0);
             Complete(state, RoleActionId.ReportEvacComplete, null, "Player");
-            state.AddPenalty(ScoreCategory.Safety, "major", 4, 10f, "major safety issue");
+            state.UpdateCustomerCounts(state.CustomerTotal, 0, 0);
             state.ElapsedTime = 100f;
 
-            ScoreResult result = EvaluationEngine.Evaluate(state);
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(
+                PrototypeObservationBuilder.Build(state));
 
-            Assert.That(result.Safety, Is.LessThan(60f));
-            Assert.That(result.Overall, Is.LessThanOrEqualTo(59f));
+            // 旧方式の59点上限は廃止し、安全は独立した判定として表示する。
+            Assert.That(result.SafetyVerdict,
+                Is.EqualTo(OfficialSafetyVerdict.RetrainingRequired));
+            Assert.That(result.SafetyRetrainingItems.Exists(item => item.Code == "SG-01"),
+                Is.True);
+        }
+
+        [Test]
+        public void Prototype_SafeGuidanceKeepsSafetyConfirmedPaths()
+        {
+            var state = NewState(TrainingRole.EvacuationGuide);
+            state.Fire.EastRouteBlocked = true;
+            CompleteThroughFireReport(state);
+            Complete(state, RoleActionId.SelectRoute, "West", "Player");
+            Complete(state, RoleActionId.GuideCustomers, null, "Player");
+            Complete(state, RoleActionId.SearchRemaining, null, "Player");
+            Complete(state, RoleActionId.ReportEvacComplete, null, "Player");
+            state.UpdateCustomerCounts(state.CustomerTotal, 0, 0);
+            state.ElapsedTime = 100f;
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(
+                PrototypeObservationBuilder.Build(state));
+
+            Assert.That(result.SafetyRetrainingItems.Count, Is.EqualTo(0));
+            // 本人の避難到達などが未計測のため、安全は評価未完了となる。
+            Assert.That(result.SafetyVerdict,
+                Is.EqualTo(OfficialSafetyVerdict.EvaluationIncomplete));
         }
 
         [Test]
@@ -136,193 +160,290 @@ namespace VRTraining.MVP.Tests
             first.ElapsedTime = 190f;
             second.ElapsedTime = 390f;
 
-            ScoreResult firstScore = EvaluationEngine.Evaluate(first);
-            ScoreResult secondScore = EvaluationEngine.Evaluate(second);
+            OfficialTrainingResult firstScore = OfficialTrainingEvaluator.Evaluate(
+                PrototypeObservationBuilder.Build(first));
+            OfficialTrainingResult secondScore = OfficialTrainingEvaluator.Evaluate(
+                PrototypeObservationBuilder.Build(second));
 
-            Assert.That(firstScore.Accuracy, Is.EqualTo(secondScore.Accuracy));
-            Assert.That(firstScore.Coordination, Is.EqualTo(secondScore.Coordination));
-            Assert.That(firstScore.Safety, Is.EqualTo(secondScore.Safety));
-            Assert.That(firstScore.ResponseTime, Is.Not.EqualTo(secondScore.ResponseTime));
+            // 所要時間は学習点へ加算しないため、同じ行動なら同じ結果になる。
+            Assert.That(firstScore.HasLearningScore, Is.EqualTo(secondScore.HasLearningScore));
+            Assert.That(firstScore.LearningScore, Is.EqualTo(secondScore.LearningScore));
+            Assert.That(firstScore.SafetyVerdict, Is.EqualTo(secondScore.SafetyVerdict));
+            Assert.That(firstScore.TimeVerdict, Is.EqualTo(secondScore.TimeVerdict));
         }
 
         [Test]
-        public void OfficialTraining_UnmeasuredCriteriaAreExcludedFromScore()
+        public void OfficialTraining_UnmeasuredCriteriaAreExcludedFromMeasuredCount()
         {
             var observation = new OfficialTrainingObservation
             {
-                Role = OfficialTrainingRole.Reporter,
-                ElapsedSeconds = 120f,
-                FireFailure = false,
-                FireWarningGiven = true,
-                Call119Completed = true,
-                AlarmLocationChecked = null,
-                FireLocationShared = null,
-                FailureBroadcastMade = null,
-                PlayerEvacuated = true
+                Role = OfficialTrainingRole.Reporter
             };
+            observation.Record("R-02", true);
+            observation.NotMeasured("R-01", "場所確認の記録が未実装");
+            observation.NotMeasured("R-03", "回答内容の照合が未実装");
 
             OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
             OfficialScoreSection procedure = result.GetSection(
                 OfficialScoreDimension.Procedure);
-            OfficialScoreSection coordination = result.GetSection(
-                OfficialScoreDimension.Coordination);
 
-            Assert.That(procedure.Score, Is.EqualTo(100f));
-            Assert.That(procedure.MeasuredCount, Is.EqualTo(2));
-            Assert.That(coordination.IsScored, Is.False);
-            Assert.That(coordination.Criteria[2].State,
-                Is.EqualTo(OfficialCriterionState.NotApplicable));
-            Assert.That(result.Overall, Is.EqualTo(100f));
+            Assert.That(procedure.ApplicableCount, Is.EqualTo(3));
+            Assert.That(procedure.MeasuredCount, Is.EqualTo(1));
+            Assert.That(procedure.AchievedCount, Is.EqualTo(1));
+            Assert.That(procedure.ObservedAchievementRate, Is.EqualTo(100f));
+            Assert.That(procedure.MeasurementCoverage, Is.EqualTo(33.3f).Within(0.05f));
+            Assert.That(procedure.IsConfirmed, Is.False);
         }
 
         [Test]
-        public void OfficialTraining_BroadcastOrReceiverConfirmsFireLocation()
+        public void OfficialTraining_NotApplicableCriteriaLeaveTheDenominator()
         {
             var observation = new OfficialTrainingObservation
             {
-                Role = OfficialTrainingRole.Reporter,
-                ElapsedSeconds = 120f,
-                AlarmLocationChecked = true
+                Role = OfficialTrainingRole.Firefighter
             };
+            observation.NotApplicable("F-07S", "消火失敗のため適用なし");
+
+            OfficialScoreSection coordination = OfficialTrainingEvaluator
+                .Evaluate(observation)
+                .GetSection(OfficialScoreDimension.Coordination);
+            OfficialCriterionResult excluded = coordination.Criteria.Find(
+                item => item.Code == "F-07S");
+
+            Assert.That(excluded.State,
+                Is.EqualTo(OfficialCriterionState.NotApplicable));
+            Assert.That(
+                coordination.Criteria.FindAll(item =>
+                    item.Aggregated &&
+                    item.State != OfficialCriterionState.NotApplicable).Count,
+                Is.EqualTo(coordination.ApplicableCount));
+        }
+
+        [Test]
+        public void OfficialTraining_UnknownApplicabilityBecomesNotMeasured()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter
+            };
+            observation.Set("RC-03", null, null, "放送設備の有無が未設定");
 
             OfficialScoreSection coordination = OfficialTrainingEvaluator
                 .Evaluate(observation)
                 .GetSection(OfficialScoreDimension.Coordination);
 
-            Assert.That(coordination.Criteria[0].Label,
-                Is.EqualTo("放送・受信機から火災場所を確認する"));
-            Assert.That(coordination.Criteria[0].State,
-                Is.EqualTo(OfficialCriterionState.Achieved));
+            Assert.That(coordination.Criteria.Find(item => item.Code == "RC-03").State,
+                Is.EqualTo(OfficialCriterionState.NotMeasured));
         }
 
         [Test]
-        public void OfficialTraining_FireDiscoveryIsScoredSeparatelyFromLocation()
+        public void OfficialTraining_LearningScoreNeedsEveryApplicableSectionMeasured()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter
+            };
+            observation.Record("R-01", true);
+            observation.Record("R-02", true);
+            observation.Record("R-03", true);
+            observation.NotMeasured("RC-02", "受領の記録が未実装");
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+
+            // 情報連携が計測数0のため、学習点は算出しない。
+            Assert.That(
+                result.GetSection(OfficialScoreDimension.Procedure).IsConfirmed,
+                Is.True);
+            Assert.That(result.HasLearningScore, Is.False);
+        }
+
+        [Test]
+        public void OfficialTraining_LearningScoreWeightsProcedureAndCoordinationEqually()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter
+            };
+            observation.Record("R-01", true);
+            observation.Record("R-02", true);
+            observation.Record("R-03", true);
+            observation.Record("RC-02", false);
+            observation.NotApplicable("RC-01", "自火報覚知ではない");
+            observation.NotApplicable("RC-03", "放送設備なし");
+            observation.NotApplicable("RC-04", "引継ぎ担当ではない");
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+
+            Assert.That(result.HasLearningScore, Is.True);
+            Assert.That(result.IsLearningScoreConfirmed, Is.True);
+            Assert.That(result.LearningScore, Is.EqualTo(50f));
+        }
+
+        [Test]
+        public void OfficialTraining_SafetyAndTimeDoNotChangeTheLearningScore()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Firefighter
+            };
+            observation.Record("F-01", true);
+            observation.Record("F-03", true);
+            observation.Record("F-05", true);
+            observation.Record("F-06", true);
+            observation.Record("F-07S", true);
+            observation.NotApplicable("F-07F", "消火成功のため適用なし");
+            observation.NotApplicable("FC-01", "依頼元なし");
+            observation.NotApplicable("FC-02", "指示担当ではない");
+            observation.NotApplicable("FC-04", "対象の扉なし");
+            observation.NotApplicable("FC-05", "応援任務なし");
+            // 安全必須項目を未達成にしても学習点は変わらない。
+            observation.Record("S-01", false, "危険な火勢で放射を継続");
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+
+            Assert.That(result.LearningScore, Is.EqualTo(100f));
+            Assert.That(result.IsLearningScoreConfirmed, Is.True);
+            Assert.That(result.SafetyVerdict,
+                Is.EqualTo(OfficialSafetyVerdict.RetrainingRequired));
+        }
+
+        [Test]
+        public void OfficialTraining_SafetyVerdictPrefersRetrainingOverIncomplete()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Firefighter
+            };
+            observation.Record("S-01", false, "危険な火勢で放射を継続");
+            observation.NotMeasured("S-02", "射程・熱煙・姿勢が未観測");
+            observation.Record("S-04", true, "安全区域への到達を確認");
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+
+            Assert.That(result.SafetyVerdict,
+                Is.EqualTo(OfficialSafetyVerdict.RetrainingRequired));
+            Assert.That(result.SafetyRetrainingItems.Count, Is.EqualTo(1));
+            // 要再訓練と未計測は併記できるよう、どちらも保持する。
+            Assert.That(result.SafetyUnmeasuredItems.Count, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void OfficialTraining_SafetyVerdictIsConfirmedOnlyWhenEveryItemAchieved()
+        {
+            var observation = new OfficialTrainingObservation
+            {
+                Role = OfficialTrainingRole.Reporter
+            };
+            observation.Record("S-01", true, "安全区域への到達を確認");
+            observation.NotApplicable("SG-01", "危険区域の設定なし");
+            observation.NotApplicable("SG-02", "避難後の場面なし");
+
+            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
+
+            Assert.That(result.SafetyVerdict,
+                Is.EqualTo(OfficialSafetyVerdict.Confirmed));
+        }
+
+        [Test]
+        public void OfficialTraining_TimeIsNotEvaluatedWithoutApprovedTargets()
         {
             var observation = new OfficialTrainingObservation
             {
                 Role = OfficialTrainingRole.Reporter,
-                ElapsedSeconds = 120f,
-                Call119Completed = true,
-                AlarmLocationChecked = false
+                ElapsedSeconds = 600f
             };
 
             OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
-            OfficialScoreSection procedure = result.GetSection(
-                OfficialScoreDimension.Procedure);
-            OfficialScoreSection coordination = result.GetSection(
-                OfficialScoreDimension.Coordination);
 
-            Assert.That(procedure.Criteria[0].Label,
-                Is.EqualTo("火災警報を確認し、火災場所を確認する"));
-            Assert.That(procedure.Criteria[0].State,
-                Is.EqualTo(OfficialCriterionState.Missed));
-            Assert.That(coordination.Criteria[0].State,
-                Is.EqualTo(OfficialCriterionState.Missed));
+            // 180秒の一律採点は廃止したため、目標未設定なら時間は未評価。
+            Assert.That(result.TimeVerdict, Is.EqualTo(OfficialTimeVerdict.NotEvaluated));
+            Assert.That(result.HasLearningScore, Is.False);
         }
 
         [Test]
-        public void OfficialTraining_ExplicitFireDiscoveryIsScoredWithoutLaterActions()
+        public void OfficialTraining_TimeUsesApprovedActivityTargets()
         {
             var observation = new OfficialTrainingObservation
             {
                 Role = OfficialTrainingRole.Reporter,
-                ElapsedSeconds = 30f,
-                FireDiscovered = true,
-                FireWarningGiven = false,
-                Call119Completed = false,
-                AlarmLocationChecked = false
+                ElapsedSeconds = 240f
             };
-
-            OfficialScoreSection procedure = OfficialTrainingEvaluator
-                .Evaluate(observation)
-                .GetSection(OfficialScoreDimension.Procedure);
-
-            Assert.That(procedure.Criteria[0].Label,
-                Is.EqualTo("火災警報を確認し、火災場所を確認する"));
-            Assert.That(procedure.Criteria[0].State,
-                Is.EqualTo(OfficialCriterionState.Achieved));
-        }
-
-        [Test]
-        public void OfficialTraining_ReporterScoresEmployeeAndCustomerWarningsSeparately()
-        {
-            var observation = new OfficialTrainingObservation
+            observation.ActivityTargets.Add(new OfficialActivityTimeTarget
             {
-                Role = OfficialTrainingRole.Reporter,
-                ElapsedSeconds = 90f,
-                FireDiscovered = true,
-                FireWarningGiven = false,
-                Call119Completed = true,
-                FireLocationShared = true
-            };
+                ActivityName = "通報完了",
+                TargetMethod = "施設消防計画の算定値",
+                Origin = "覚知",
+                ApprovedLimitSeconds = 120f,
+                MeasuredSeconds = 150f
+            });
+            observation.ActivityTargets.Add(new OfficialActivityTimeTarget
+            {
+                ActivityName = "避難完了",
+                Origin = "避難開始",
+                MeasuredSeconds = 200f
+            });
 
             OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
-            OfficialScoreSection procedure = result.GetSection(
-                OfficialScoreDimension.Procedure);
-            OfficialScoreSection coordination = result.GetSection(
-                OfficialScoreDimension.Coordination);
 
-            Assert.That(procedure.Criteria.Find(item => item.Code == "R-02").State,
-                Is.EqualTo(OfficialCriterionState.Missed));
-            Assert.That(coordination.Criteria.Find(item => item.Code == "RC-02").State,
-                Is.EqualTo(OfficialCriterionState.Achieved));
+            Assert.That(result.TimeVerdict,
+                Is.EqualTo(OfficialTimeVerdict.ImprovementRequired));
+            Assert.That(result.ExceededTargets.Count, Is.EqualTo(1));
+            // 算定根拠と上限が揃わない目標は比較しない。
+            Assert.That(result.UncomparableTargets.Count, Is.EqualTo(1));
         }
 
-        [TestCase(false, "F-07S", "F-07F")]
-        [TestCase(true, "F-07F", "F-07S")]
+        [TestCase(true, "F-07S", "F-07F")]
+        [TestCase(false, "F-07F", "F-07S")]
         public void OfficialTraining_FirefighterScoresTheReportedOutcome(
-            bool fireFailure,
-            string achievedCode,
+            bool extinguished,
+            string applicableCode,
             string notApplicableCode)
         {
             var observation = new OfficialTrainingObservation
             {
-                Role = OfficialTrainingRole.Firefighter,
-                ElapsedSeconds = 120f,
-                FireFailure = fireFailure,
-                FireKnownBeforeExtinguisherPickup = true,
-                SafeExtinguishingPosition = true,
-                ExtinguishingResultReported = true
+                Role = OfficialTrainingRole.Firefighter
             };
+            observation.Record(applicableCode, true, "報告の受領を確認");
+            observation.NotApplicable(
+                notApplicableCode,
+                extinguished ? "消火成功のため適用なし" : "消火不能のため適用なし");
 
-            OfficialScoreSection procedure = OfficialTrainingEvaluator
+            OfficialScoreSection coordination = OfficialTrainingEvaluator
                 .Evaluate(observation)
-                .GetSection(OfficialScoreDimension.Procedure);
+                .GetSection(OfficialScoreDimension.Coordination);
 
-            Assert.That(procedure.Criteria.Find(item => item.Code == "F-01").State,
+            Assert.That(coordination.Criteria.Find(item => item.Code == applicableCode).State,
                 Is.EqualTo(OfficialCriterionState.Achieved));
-            Assert.That(procedure.Criteria.Find(item => item.Code == "F-02").Detail,
-                Does.Contain("5m"));
-            Assert.That(procedure.Criteria.Find(item => item.Code == achievedCode).State,
-                Is.EqualTo(OfficialCriterionState.Achieved));
-            Assert.That(procedure.Criteria.Find(item => item.Code == notApplicableCode).State,
+            Assert.That(
+                coordination.Criteria.Find(item => item.Code == notApplicableCode).State,
                 Is.EqualTo(OfficialCriterionState.NotApplicable));
         }
 
         [Test]
-        public void OfficialTraining_EvacuationScoresInformationSafetyAndCompletion()
+        public void OfficialTraining_CatalogMatchesTheSpecifiedAggregationFlags()
         {
-            var observation = new OfficialTrainingObservation
+            // 安全必須の項目は集計対象から外し、学習点と二重に評価しない。
+            for (int i = 0; i < OfficialCriterionCatalog.All.Count; i++)
             {
-                Role = OfficialTrainingRole.EvacuationGuide,
-                ElapsedSeconds = 180f,
-                FireInformationUsedForSafeGuidance = true,
-                CustomersSafelyEvacuatedAfterDirection = true,
-                StragglersAndInjuriesChecked = true
-            };
+                OfficialCriterionDefinition definition = OfficialCriterionCatalog.All[i];
+                if (!definition.SafetyCritical) continue;
 
-            OfficialScoreSection procedure = OfficialTrainingEvaluator
-                .Evaluate(observation)
-                .GetSection(OfficialScoreDimension.Procedure);
+                Assert.That(definition.Aggregated, Is.False, definition.Code);
+            }
 
-            Assert.That(procedure.Criteria.Find(item => item.Code == "E-00").State,
-                Is.EqualTo(OfficialCriterionState.Achieved));
-            Assert.That(procedure.Criteria.Find(item => item.Code == "E-05").State,
-                Is.EqualTo(OfficialCriterionState.Achieved));
-            Assert.That(procedure.Criteria.Find(item => item.Code == "E-06").State,
-                Is.EqualTo(OfficialCriterionState.Achieved));
+            // 集計対象は行動手順と情報連携だけに存在する。
+            for (int i = 0; i < OfficialCriterionCatalog.All.Count; i++)
+            {
+                OfficialCriterionDefinition definition = OfficialCriterionCatalog.All[i];
+                if (!definition.Aggregated) continue;
+
+                Assert.That(
+                    definition.Dimension == OfficialScoreDimension.Procedure ||
+                    definition.Dimension == OfficialScoreDimension.Coordination,
+                    Is.True,
+                    definition.Code);
+            }
         }
-
         [Test]
         public void GameTodo_ReporterSharesSituationBeforeCalling119()
         {
@@ -518,48 +639,6 @@ namespace VRTraining.MVP.Tests
             Assert.That(reporterOutcomeInfo, Does.Contain("消火結果：消火完了"));
         }
 
-        [Test]
-        public void OfficialTraining_UnsafeExtinguishingCapsOverallAt59()
-        {
-            var observation = new OfficialTrainingObservation
-            {
-                Role = OfficialTrainingRole.Firefighter,
-                ElapsedSeconds = 100f,
-                FireFailure = true,
-                ExtinguisherPickedUp = true,
-                SafeExtinguishingPosition = false,
-                FireSpreadAssessed = false,
-                EscapeRouteSecured = false,
-                ExtinguisherDischarged = true,
-                ExtinguishingOutcomeConfirmed = false,
-                FirefighterInstructionReceived = true,
-                InitialExtinguishingPerformed = true,
-                NoUnsafeExtinguishing = false,
-                PlayerEvacuated = true
-            };
-
-            OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(observation);
-
-            Assert.That(result.SafetyGateApplied, Is.True);
-            Assert.That(result.GetSection(OfficialScoreDimension.Safety).Score,
-                Is.LessThan(60f));
-            Assert.That(result.Overall,
-                Is.LessThanOrEqualTo(OfficialTrainingEvaluator.SafetyGateOverallCap));
-        }
-
-        [TestCase(180f, 100f)]
-        [TestCase(240f, 88f)]
-        [TestCase(300f, 75f)]
-        [TestCase(420f, 60f)]
-        [TestCase(421f, 40f)]
-        public void OfficialTraining_ResponseTimeUsesSimulationThresholds(
-            float elapsedSeconds,
-            float expected)
-        {
-            Assert.That(
-                OfficialTrainingEvaluator.CalculateResponseTimeScore(elapsedSeconds),
-                Is.EqualTo(expected));
-        }
 
         [Test]
         public void BuildSettings_StartAtTitleAndContainEveryRuntimeScene()

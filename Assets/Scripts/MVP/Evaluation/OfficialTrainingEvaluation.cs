@@ -4,141 +4,231 @@ using UnityEngine;
 
 namespace VRTraining.MVP
 {
-    public enum OfficialTrainingRole
+    /// <summary>安全必須項目の判定結果。学習点とは独立に表示する。</summary>
+    public enum OfficialSafetyVerdict
     {
-        Reporter,
-        Firefighter,
-        EvacuationGuide
+        /// <summary>適用される安全必須項目がない。</summary>
+        NotEvaluated,
+        /// <summary>未達成の安全必須項目がある。</summary>
+        RetrainingRequired,
+        /// <summary>未計測の安全必須項目があり、評価が完了していない。</summary>
+        EvaluationIncomplete,
+        /// <summary>適用される安全必須項目をすべて達成。</summary>
+        Confirmed
     }
 
-    public enum OfficialScoreDimension
+    /// <summary>活動別目標時間との比較結果。</summary>
+    public enum OfficialTimeVerdict
     {
-        Procedure,
-        Coordination,
-        Safety,
-        ResponseTime
+        /// <summary>承認済みの目標時間が設定されていない。</summary>
+        NotEvaluated,
+        /// <summary>比較できた目標をすべて満たした。</summary>
+        WithinTargets,
+        /// <summary>適用目標を超過した活動がある。</summary>
+        ImprovementRequired
     }
 
-    public enum OfficialCriterionState
+    /// <summary>1項目ぶんの観測値。不明は null のままにし、false や true へ変換しない。</summary>
+    public struct OfficialCriterionObservation
     {
-        Achieved,
-        Missed,
-        NotMeasured,
-        NotApplicable
+        /// <summary>適用の有無。null は適用条件自体が不明であることを表す。</summary>
+        public bool? Applicable;
+        /// <summary>条件達成の有無。null は計測不能・未実装・証拠不足を表す。</summary>
+        public bool? Observed;
+        /// <summary>判定に使用した実測値や、計測できない理由。</summary>
+        public string Evidence;
+    }
+
+    /// <summary>T-01 の時刻記録。すべて同一時計の秒数。未取得は null。</summary>
+    public sealed class OfficialTrainingTimeline
+    {
+        public float? ScenarioStart;
+        public float? Alarm;
+        public float? Call;
+        public float? Discharge;
+        public float? EvacuationStart;
+        public float? EvacuationComplete;
+        public float? Handover;
+
+        public bool HasAnyRecord =>
+            ScenarioStart.HasValue || Alarm.HasValue || Call.HasValue ||
+            Discharge.HasValue || EvacuationStart.HasValue ||
+            EvacuationComplete.HasValue || Handover.HasValue;
     }
 
     /// <summary>
-    /// 現行ゲームから観測できた事実を、公式資料の訓練項目へ渡すためのスナップショット。
-    /// nullable bool の null は、現在のゲーム操作では判定できないことを表す。
+    /// T-02 の活動別目標。算定根拠・起算点・承認済み上限が揃ったものだけ比較する。
+    /// </summary>
+    public sealed class OfficialActivityTimeTarget
+    {
+        public string ActivityName;
+        /// <summary>算定方法・採用資料。未記録なら比較しない。</summary>
+        public string TargetMethod;
+        /// <summary>起算点の説明。</summary>
+        public string Origin;
+        /// <summary>承認済みの上限秒数。未設定なら比較しない。</summary>
+        public float? ApprovedLimitSeconds;
+        /// <summary>同じ起算点での実測秒数。未計測なら比較しない。</summary>
+        public float? MeasuredSeconds;
+        /// <summary>安全判断による中止など、速さの失点にしない事情。</summary>
+        public string Note;
+
+        public bool IsComparable =>
+            ApprovedLimitSeconds.HasValue &&
+            MeasuredSeconds.HasValue &&
+            !string.IsNullOrEmpty(TargetMethod);
+
+        public bool IsExceeded =>
+            IsComparable && MeasuredSeconds.Value > ApprovedLimitSeconds.Value;
+    }
+
+    /// <summary>
+    /// 避難結果の記録。行動評価とは別に扱い、不明を 0 人としない。
+    /// </summary>
+    public sealed class OfficialOutcomeRecord
+    {
+        public int? Guided;
+        public int? Evacuated;
+        public int? Remaining;
+        public int? Unknown;
+        public int? Injured;
+        public int? Dead;
+        public readonly List<string> UncheckedAreas = new List<string>();
+
+        public bool HasAnyRecord =>
+            Guided.HasValue || Evacuated.HasValue || Remaining.HasValue ||
+            Unknown.HasValue || Injured.HasValue || Dead.HasValue ||
+            UncheckedAreas.Count > 0;
+    }
+
+    /// <summary>
+    /// 訓練中に観測できた事実。項目コードごとに適用可否と達成可否を記録する。
+    /// 観測していない項目は登録しないことで NotMeasured になる。
     /// </summary>
     public sealed class OfficialTrainingObservation
     {
+        readonly Dictionary<string, OfficialCriterionObservation> entries =
+            new Dictionary<string, OfficialCriterionObservation>();
+
         public OfficialTrainingRole Role;
         public float ElapsedSeconds;
-        public bool? FireFailure;
+        public readonly OfficialTrainingTimeline Timeline = new OfficialTrainingTimeline();
+        public readonly List<OfficialActivityTimeTarget> ActivityTargets =
+            new List<OfficialActivityTimeTarget>();
+        public readonly OfficialOutcomeRecord Outcome = new OfficialOutcomeRecord();
 
-        // 通報
-        public bool? FireDiscovered;
-        public bool? FireWarningGiven;
-        public bool? Call119Completed;
+        /// <summary>適用あり・計測済みとして記録する。</summary>
+        public OfficialTrainingObservation Record(
+            string code,
+            bool observed,
+            string evidence = null)
+        {
+            return Set(code, true, observed, evidence);
+        }
 
-        // 初期消火
-        public bool? FireKnownBeforeExtinguisherPickup;
-        public bool? ExtinguisherPickedUp;
-        public bool? SafeExtinguishingPosition;
-        public bool? FireSpreadAssessed;
-        public bool? EscapeRouteSecured;
-        public bool? ExtinguisherDischarged;
-        public bool? ExtinguishingOutcomeConfirmed;
-        public bool? ExtinguishingResultReported;
+        /// <summary>適用判定と達成判定をまとめて記録する。null は不明。</summary>
+        public OfficialTrainingObservation Set(
+            string code,
+            bool? applicable,
+            bool? observed,
+            string evidence = null)
+        {
+            entries[code] = new OfficialCriterionObservation
+            {
+                Applicable = applicable,
+                Observed = observed,
+                Evidence = evidence
+            };
+            return this;
+        }
 
-        // 避難
-        public bool? EvacuationRouteConfirmed;
-        public bool? FireFloorAndAbovePrioritized;
-        public bool? UpperFloorsThenLowerFloors;
-        public bool? StragglersAndInjuriesChecked;
-        public bool? FireInformationUsedForSafeGuidance;
-        public bool? CustomersSafelyEvacuatedAfterDirection;
+        /// <summary>当該シナリオでは適用しないことを、理由付きで記録する。</summary>
+        public OfficialTrainingObservation NotApplicable(string code, string reason)
+        {
+            return Set(code, false, null, reason);
+        }
 
-        // 連携（通報係）
-        public bool? AlarmLocationChecked;
-        public bool? FireLocationShared;
-        public bool? FailureBroadcastMade;
+        /// <summary>適用はあるが計測できないことを、理由付きで記録する。</summary>
+        public OfficialTrainingObservation NotMeasured(string code, string reason)
+        {
+            return Set(code, true, null, reason);
+        }
 
-        // 連携（初期消火係）
-        public bool? FirefighterInstructionReceived;
-        public bool? TeamsInstructed;
-        public bool? InitialExtinguishingPerformed;
-        public bool? FireRoomDoorClosedAfterFailure;
-        public bool? CooperatedWithEvacuationAfterFailure;
-
-        // 連携（避難誘導係）
-        public bool? EvacuationInstructionReceived;
-        public bool? FireFloorEvacuationStarted;
-        public bool? AboveFloorEvacuatedAfterFailure;
-
-        // 安全結果
-        public bool? NoUnsafeExtinguishing;
-        public bool? AllCustomersEvacuated;
-        public bool? NoCustomerIncapacitated;
-        public bool? PlayerEvacuated;
+        public bool TryGet(string code, out OfficialCriterionObservation observation)
+        {
+            return entries.TryGetValue(code, out observation);
+        }
     }
 
     public sealed class OfficialCriterionResult
     {
-        public string Code;
-        public string Label;
-        public string Detail;
+        public OfficialCriterionDefinition Definition;
         public OfficialCriterionState State;
+        /// <summary>判定に使用した実測値、対象外理由、または計測できない理由。</summary>
+        public string Evidence;
+
+        public string Code => Definition != null ? Definition.Code : string.Empty;
+        public string Label => Definition != null ? Definition.Label : string.Empty;
+        public bool Aggregated => Definition != null && Definition.Aggregated;
+        public bool SafetyCritical => Definition != null && Definition.SafetyCritical;
     }
 
     public sealed class OfficialScoreSection
     {
         public OfficialScoreDimension Dimension;
         public string DisplayName;
-        public float Score;
-        public bool IsScored;
         public readonly List<OfficialCriterionResult> Criteria =
             new List<OfficialCriterionResult>();
 
-        public int AchievedCount
-        {
-            get
-            {
-                int count = 0;
-                for (int i = 0; i < Criteria.Count; i++)
-                {
-                    if (Criteria[i].State == OfficialCriterionState.Achieved) count++;
-                }
-                return count;
-            }
-        }
+        /// <summary>適用数 N。集計対象のうち NotApplicable を除いた項目数。</summary>
+        public int ApplicableCount;
+        /// <summary>計測数 M。Achieved + Missed。</summary>
+        public int MeasuredCount;
+        /// <summary>Achieved の数。</summary>
+        public int AchievedCount;
+        /// <summary>観測済み達成率 100×Achieved/M。M=0 のときは未採点。</summary>
+        public float ObservedAchievementRate;
+        /// <summary>計測充足率 100×M/N。N=0 のときは対象外。</summary>
+        public float MeasurementCoverage;
 
-        public int MeasuredCount
-        {
-            get
-            {
-                int count = 0;
-                for (int i = 0; i < Criteria.Count; i++)
-                {
-                    OfficialCriterionState state = Criteria[i].State;
-                    if (state == OfficialCriterionState.Achieved ||
-                        state == OfficialCriterionState.Missed)
-                    {
-                        count++;
-                    }
-                }
-                return count;
-            }
-        }
+        /// <summary>適用される集計対象項目があるか。</summary>
+        public bool IsApplicable => ApplicableCount > 0;
+        /// <summary>観測済み達成率を算出できるか。</summary>
+        public bool HasObservedRate => MeasuredCount > 0;
+        /// <summary>M=N かつ N&gt;0。このときだけ区分点が正式に確定する。</summary>
+        public bool IsConfirmed => ApplicableCount > 0 && MeasuredCount == ApplicableCount;
     }
 
     public sealed class OfficialTrainingResult
     {
-        public float Overall;
-        public bool SafetyGateApplied;
         public readonly List<OfficialScoreSection> Sections =
             new List<OfficialScoreSection>();
+
+        /// <summary>行動手順・情報連携の学習点。</summary>
+        public float LearningScore;
+        /// <summary>適用区分があり、学習点を算出できたか。</summary>
+        public bool HasLearningScore;
+        /// <summary>全適用区分が M=N で確定しているか。false なら参考値。</summary>
+        public bool IsLearningScoreConfirmed;
+
+        public OfficialSafetyVerdict SafetyVerdict = OfficialSafetyVerdict.NotEvaluated;
+        /// <summary>要再訓練の根拠となった安全必須項目。</summary>
+        public readonly List<OfficialCriterionResult> SafetyRetrainingItems =
+            new List<OfficialCriterionResult>();
+        /// <summary>評価未完了の原因となった安全必須項目。</summary>
+        public readonly List<OfficialCriterionResult> SafetyUnmeasuredItems =
+            new List<OfficialCriterionResult>();
+
+        public OfficialTimeVerdict TimeVerdict = OfficialTimeVerdict.NotEvaluated;
+        /// <summary>目標を超過した活動。</summary>
+        public readonly List<OfficialActivityTimeTarget> ExceededTargets =
+            new List<OfficialActivityTimeTarget>();
+        /// <summary>目標値または実測が揃わず比較できなかった活動。</summary>
+        public readonly List<OfficialActivityTimeTarget> UncomparableTargets =
+            new List<OfficialActivityTimeTarget>();
+
+        public OfficialTrainingTimeline Timeline;
+        public OfficialOutcomeRecord Outcome;
 
         public OfficialScoreSection GetSection(OfficialScoreDimension dimension)
         {
@@ -146,301 +236,269 @@ namespace VRTraining.MVP
             {
                 if (Sections[i].Dimension == dimension) return Sections[i];
             }
+
             return null;
         }
     }
 
     /// <summary>
-    /// 広島市の通報・消火・避難・総合訓練資料と、東京消防庁の
-    /// 防火管理体制指導マニュアル／行動チェック表を項目体系として使用する。
-    /// 配点と時間閾値は公的な合否基準ではなく、本シミュレーション用の評価値。
+    /// markdowns/採点_集計ルール.csv（仕様版 2.0 / 2026-10-02）に従って採点する。
+    /// 学習点は行動手順と情報連携だけで構成し、安全性と対応時間は独立に判定する。
+    /// 本仕様は公的資料を参考にした独自の教材評価であり、公的な合否判定ではない。
     /// </summary>
     public static class OfficialTrainingEvaluator
     {
-        public const float ProcedureWeight = 0.35f;
-        public const float CoordinationWeight = 0.25f;
-        public const float SafetyWeight = 0.25f;
-        public const float ResponseTimeWeight = 0.15f;
-        public const float SafetyGateThreshold = 60f;
-        public const float SafetyGateOverallCap = 59f;
+        public const float ProcedureWeight = 0.50f;
+        public const float CoordinationWeight = 0.50f;
+        /// <summary>安全性は必須条件の独立検証とし、学習点には加算しない。</summary>
+        public const float SafetyWeight = 0f;
+        /// <summary>対応時間は活動別の実測と目標比較とし、学習点には加算しない。</summary>
+        public const float ResponseTimeWeight = 0f;
 
         public static OfficialTrainingResult Evaluate(OfficialTrainingObservation observation)
         {
             if (observation == null) throw new ArgumentNullException(nameof(observation));
 
-            var result = new OfficialTrainingResult();
+            var result = new OfficialTrainingResult
+            {
+                Timeline = observation.Timeline,
+                Outcome = observation.Outcome
+            };
+
             OfficialScoreSection procedure = NewSection(
-                OfficialScoreDimension.Procedure,
-                "行動手順");
+                OfficialScoreDimension.Procedure, "行動手順");
             OfficialScoreSection coordination = NewSection(
-                OfficialScoreDimension.Coordination,
-                "情報連携");
+                OfficialScoreDimension.Coordination, "情報連携");
             OfficialScoreSection safety = NewSection(
-                OfficialScoreDimension.Safety,
-                "安全性");
+                OfficialScoreDimension.Safety, "安全性");
             OfficialScoreSection responseTime = NewSection(
-                OfficialScoreDimension.ResponseTime,
-                "対応時間");
-
-            BuildRoleCriteria(observation, procedure, coordination, safety);
-            FinalizeMeasuredSection(procedure);
-            FinalizeMeasuredSection(coordination);
-            FinalizeMeasuredSection(safety);
-            BuildResponseTimeSection(observation.ElapsedSeconds, responseTime);
-
+                OfficialScoreDimension.ResponseTime, "対応時間");
             result.Sections.Add(procedure);
             result.Sections.Add(coordination);
             result.Sections.Add(safety);
             result.Sections.Add(responseTime);
-            result.Overall = CalculateOverall(result.Sections);
 
-            if (safety.IsScored && safety.Score < SafetyGateThreshold)
+            List<OfficialCriterionDefinition> definitions =
+                OfficialCriterionCatalog.ForRole(observation.Role);
+            for (int i = 0; i < definitions.Count; i++)
             {
-                result.SafetyGateApplied = true;
-                result.Overall = Mathf.Min(result.Overall, SafetyGateOverallCap);
+                OfficialCriterionDefinition definition = definitions[i];
+                OfficialCriterionResult criterion = Resolve(definition, observation);
+                result.GetSection(definition.Dimension).Criteria.Add(criterion);
             }
 
-            result.Overall = RoundOneDecimal(result.Overall);
+            for (int i = 0; i < result.Sections.Count; i++)
+            {
+                Finalize(result.Sections[i]);
+            }
+
+            ApplyLearningScore(result, procedure, coordination);
+            ApplySafetyVerdict(result);
+            ApplyTimeVerdict(result, observation);
             return result;
         }
 
-        public static float CalculateResponseTimeScore(float elapsedSeconds)
+        static OfficialCriterionResult Resolve(
+            OfficialCriterionDefinition definition,
+            OfficialTrainingObservation observation)
         {
-            elapsedSeconds = Mathf.Max(0f, elapsedSeconds);
-            if (elapsedSeconds <= 180f) return 100f;
-            if (elapsedSeconds <= 240f) return 88f;
-            if (elapsedSeconds <= 300f) return 75f;
-            if (elapsedSeconds <= 420f) return 60f;
-            return 40f;
-        }
-
-        static void BuildRoleCriteria(
-            OfficialTrainingObservation observation,
-            OfficialScoreSection procedure,
-            OfficialScoreSection coordination,
-            OfficialScoreSection safety)
-        {
-            switch (observation.Role)
+            var criterion = new OfficialCriterionResult { Definition = definition };
+            if (!observation.TryGet(definition.Code, out OfficialCriterionObservation entry))
             {
-                case OfficialTrainingRole.Reporter:
-                    BuildReporterCriteria(observation, procedure, coordination, safety);
-                    break;
-                case OfficialTrainingRole.Firefighter:
-                    BuildFirefighterCriteria(observation, procedure, coordination, safety);
-                    break;
-                case OfficialTrainingRole.EvacuationGuide:
-                    BuildEvacuationCriteria(observation, procedure, coordination, safety);
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
-        }
-
-        static void BuildReporterCriteria(
-            OfficialTrainingObservation observation,
-            OfficialScoreSection procedure,
-            OfficialScoreSection coordination,
-            OfficialScoreSection safety)
-        {
-            Add(procedure, "R-01", "火災警報を確認し、火災場所を確認する",
-                InferFireDiscovered(observation),
-                "炎に照準を合わせた火災確認操作から判定");
-            Add(procedure, "R-02", "周りの客に火災発生を伝える",
-                observation.FireWarningGiven,
-                "客の近くで行った火災発生の声掛けから判定");
-            Add(procedure, "R-03", "119番通報を行い、火災発生を伝える",
-                observation.Call119Completed,
-                "119番の通報会話完了から判定");
-
-            Add(coordination, "RC-01", "放送・受信機から火災場所を確認する",
-                observation.AlarmLocationChecked);
-            Add(coordination, "RC-02", "他の従業員に火災発生と火災場所を伝える",
-                observation.FireLocationShared);
-            AddConditional(
-                coordination,
-                "RC-03",
-                "初期消火失敗時に館内放送を実施する",
-                observation.FireFailure,
-                observation.FailureBroadcastMade);
-
-            Add(safety, "S-01", "自身も安全な出口まで避難する",
-                observation.PlayerEvacuated);
-        }
-
-        static bool? InferFireDiscovered(OfficialTrainingObservation observation)
-        {
-            bool?[] evidence =
-            {
-                observation.FireDiscovered,
-                observation.AlarmLocationChecked
-            };
-
-            bool hasMeasuredEvidence = false;
-            for (int i = 0; i < evidence.Length; i++)
-            {
-                if (!evidence[i].HasValue) continue;
-                hasMeasuredEvidence = true;
-                if (evidence[i].Value) return true;
+                // 観測が登録されていない項目は証拠不足として扱い、未実装を対象外にしない。
+                criterion.State = OfficialCriterionState.NotMeasured;
+                criterion.Evidence = "観測未登録（証拠不足）";
+                return criterion;
             }
 
-            return hasMeasuredEvidence ? (bool?)false : null;
-        }
-
-        static void BuildFirefighterCriteria(
-            OfficialTrainingObservation observation,
-            OfficialScoreSection procedure,
-            OfficialScoreSection coordination,
-            OfficialScoreSection safety)
-        {
-            Add(procedure, "F-01", "火災を確認してから近くの消火器を探す",
-                observation.FireKnownBeforeExtinguisherPickup,
-                "直接確認または通報係からの情報受信後に消火器を取得したか判定");
-            Add(procedure, "F-02", "火元から約5m離れて消火器を使う",
-                observation.SafeExtinguishingPosition,
-                "火元から水平距離5m以上離れた放射位置から判定");
-            Add(procedure, "F-03", "炎・煙の延焼状況と天井到達を確認する",
-                observation.FireSpreadAssessed,
-                "消火不能条件下で放射しなかったかを判定");
-            Add(procedure, "F-04", "避難経路を確保してから消火する",
-                observation.EscapeRouteSecured,
-                "放射位置から出口へのNavMesh経路で判定");
-            Add(procedure, "F-05", "レバーを握り、放射する",
-                observation.ExtinguisherDischarged);
-            Add(procedure, "F-06", "消火結果を確認する",
-                observation.ExtinguishingOutcomeConfirmed,
-                "訓練終了時の火災状態から判定");
-            AddConditional(
-                procedure,
-                "F-07S",
-                "消火成功時、消火成功を他の従業員に伝える",
-                observation.FireFailure.HasValue
-                    ? (bool?)!observation.FireFailure.Value
-                    : null,
-                observation.ExtinguishingResultReported,
-                "消火失敗のため対象外");
-            AddConditional(
-                procedure,
-                "F-07F",
-                "消火失敗時、消火失敗と延焼状況を他の従業員に伝える",
-                observation.FireFailure,
-                observation.ExtinguishingResultReported,
-                "消火成功のため対象外");
-
-            Add(coordination, "FC-01", "通報係の指示を受け、出火場所を確認する",
-                observation.FirefighterInstructionReceived);
-            Add(coordination, "FC-02", "各担当へ通報・避難を指示する",
-                observation.TeamsInstructed);
-            Add(coordination, "FC-03", "初期消火を行う",
-                observation.InitialExtinguishingPerformed);
-            AddConditional(
-                coordination,
-                "FC-04",
-                "初期消火失敗時に出火室の扉を閉鎖する",
-                observation.FireFailure,
-                observation.FireRoomDoorClosedAfterFailure);
-            AddConditional(
-                coordination,
-                "FC-05",
-                "初期消火失敗時に避難誘導係と協力する",
-                observation.FireFailure,
-                observation.CooperatedWithEvacuationAfterFailure);
-
-            Add(safety, "S-01", "危険な火勢では消火を中止する",
-                observation.NoUnsafeExtinguishing);
-            Add(safety, "S-02", "安全な距離から放射する",
-                observation.SafeExtinguishingPosition);
-            Add(safety, "S-03", "退路を確保した位置から放射する",
-                observation.EscapeRouteSecured);
-            Add(safety, "S-04", "自身も安全な出口まで避難する",
-                observation.PlayerEvacuated);
-        }
-
-        static void BuildEvacuationCriteria(
-            OfficialTrainingObservation observation,
-            OfficialScoreSection procedure,
-            OfficialScoreSection coordination,
-            OfficialScoreSection safety)
-        {
-            Add(procedure, "E-00", "共有された火災情報を基に危険箇所を避けて誘導する",
-                observation.FireInformationUsedForSafeGuidance,
-                "通報・消火係から情報を受けた後の誘導方向と安全な出口への経路から判定");
-            Add(procedure, "E-01", "冷静に『火事です』などと火災発生を知らせる",
-                observation.FireWarningGiven,
-                "客への声掛け・誘導操作から判定");
-            Add(procedure, "E-02", "使用可能な避難経路を通報係と確認する",
-                observation.EvacuationRouteConfirmed);
-            Add(procedure, "E-03", "出火階と直上階を優先して避難誘導する",
-                observation.FireFloorAndAbovePrioritized);
-            Add(procedure, "E-04", "上階の後に下階を避難誘導する",
-                observation.UpperFloorsThenLowerFloors);
-            Add(procedure, "E-05", "逃げ遅れ・けが人を確認する",
-                observation.StragglersAndInjuriesChecked,
-                "訓練終了時の客の残留・負傷状態から判定");
-            Add(procedure, "E-06", "避難方向を示して客を安全に避難させる",
-                observation.CustomersSafelyEvacuatedAfterDirection,
-                "誘導操作、全員の避難完了、負傷者なしの3条件から判定");
-
-            Add(coordination, "EC-01", "初期消火担当から指示を受ける",
-                observation.EvacuationInstructionReceived);
-            Add(coordination, "EC-02", "出火階の避難誘導を開始する",
-                observation.FireFloorEvacuationStarted,
-                "客への誘導操作から判定");
-            AddConditional(
-                coordination,
-                "EC-03",
-                "初期消火失敗時に直上階を避難誘導する",
-                observation.FireFailure,
-                observation.AboveFloorEvacuatedAfterFailure);
-
-            Add(safety, "S-01", "すべての客を避難させる",
-                observation.AllCustomersEvacuated);
-            Add(safety, "S-02", "けが人を出さずに避難させる",
-                observation.NoCustomerIncapacitated);
-            Add(safety, "S-03", "自身も安全な出口まで避難する",
-                observation.PlayerEvacuated);
-        }
-
-        static void Add(
-            OfficialScoreSection section,
-            string code,
-            string label,
-            bool? observed,
-            string detail = "")
-        {
-            section.Criteria.Add(new OfficialCriterionResult
+            criterion.Evidence = entry.Evidence;
+            if (entry.Applicable.HasValue && !entry.Applicable.Value)
             {
-                Code = code,
-                Label = label,
-                Detail = detail,
-                State = !observed.HasValue
-                    ? OfficialCriterionState.NotMeasured
-                    : observed.Value
-                        ? OfficialCriterionState.Achieved
-                        : OfficialCriterionState.Missed
-            });
-        }
+                criterion.State = OfficialCriterionState.NotApplicable;
+                return criterion;
+            }
 
-        static void AddConditional(
-            OfficialScoreSection section,
-            string code,
-            string label,
-            bool? condition,
-            bool? observed,
-            string notApplicableDetail = "初期消火成功のため対象外")
-        {
-            if (condition.HasValue && !condition.Value)
+            if (!entry.Applicable.HasValue)
             {
-                section.Criteria.Add(new OfficialCriterionResult
+                // 適用条件自体が不明なら NotMeasured。
+                criterion.State = OfficialCriterionState.NotMeasured;
+                if (string.IsNullOrEmpty(criterion.Evidence))
                 {
-                    Code = code,
-                    Label = label,
-                    Detail = notApplicableDetail,
-                    State = OfficialCriterionState.NotApplicable
-                });
+                    criterion.Evidence = "適用条件が未設定";
+                }
+
+                return criterion;
+            }
+
+            if (!entry.Observed.HasValue)
+            {
+                criterion.State = OfficialCriterionState.NotMeasured;
+                return criterion;
+            }
+
+            criterion.State = entry.Observed.Value
+                ? OfficialCriterionState.Achieved
+                : OfficialCriterionState.Missed;
+            return criterion;
+        }
+
+        static void Finalize(OfficialScoreSection section)
+        {
+            int applicable = 0;
+            int measured = 0;
+            int achieved = 0;
+            for (int i = 0; i < section.Criteria.Count; i++)
+            {
+                OfficialCriterionResult criterion = section.Criteria[i];
+                if (!criterion.Aggregated ||
+                    criterion.State == OfficialCriterionState.NotApplicable)
+                {
+                    continue;
+                }
+
+                applicable++;
+                if (criterion.State == OfficialCriterionState.NotMeasured) continue;
+
+                measured++;
+                if (criterion.State == OfficialCriterionState.Achieved) achieved++;
+            }
+
+            section.ApplicableCount = applicable;
+            section.MeasuredCount = measured;
+            section.AchievedCount = achieved;
+            section.ObservedAchievementRate = measured > 0
+                ? RoundOneDecimal(achieved * 100f / measured)
+                : 0f;
+            section.MeasurementCoverage = applicable > 0
+                ? RoundOneDecimal(measured * 100f / applicable)
+                : 0f;
+        }
+
+        static void ApplyLearningScore(
+            OfficialTrainingResult result,
+            OfficialScoreSection procedure,
+            OfficialScoreSection coordination)
+        {
+            float weighted = 0f;
+            float totalWeight = 0f;
+            bool confirmed = true;
+            bool rateAvailable = true;
+
+            Accumulate(procedure, ProcedureWeight,
+                ref weighted, ref totalWeight, ref confirmed, ref rateAvailable);
+            Accumulate(coordination, CoordinationWeight,
+                ref weighted, ref totalWeight, ref confirmed, ref rateAvailable);
+
+            if (totalWeight <= 0f || !rateAvailable)
+            {
+                // 適用区分がない、または観測済み達成率を出せない区分がある。
+                result.HasLearningScore = false;
+                result.IsLearningScoreConfirmed = false;
+                result.LearningScore = 0f;
                 return;
             }
 
-            Add(section, code, label, condition.HasValue ? observed : null);
+            result.HasLearningScore = true;
+            result.IsLearningScoreConfirmed = confirmed;
+            result.LearningScore = RoundOneDecimal(weighted / totalWeight);
+        }
+
+        static void Accumulate(
+            OfficialScoreSection section,
+            float weight,
+            ref float weighted,
+            ref float totalWeight,
+            ref bool confirmed,
+            ref bool rateAvailable)
+        {
+            // 事前適用判定で N=0 の区分だけを重みから除外し、未計測では再配分しない。
+            if (!section.IsApplicable) return;
+
+            totalWeight += weight;
+            if (!section.HasObservedRate)
+            {
+                rateAvailable = false;
+                return;
+            }
+
+            weighted += section.ObservedAchievementRate * weight;
+            if (!section.IsConfirmed) confirmed = false;
+        }
+
+        static void ApplySafetyVerdict(OfficialTrainingResult result)
+        {
+            int applicable = 0;
+            for (int s = 0; s < result.Sections.Count; s++)
+            {
+                List<OfficialCriterionResult> criteria = result.Sections[s].Criteria;
+                for (int i = 0; i < criteria.Count; i++)
+                {
+                    OfficialCriterionResult criterion = criteria[i];
+                    if (!criterion.SafetyCritical ||
+                        criterion.State == OfficialCriterionState.NotApplicable)
+                    {
+                        continue;
+                    }
+
+                    applicable++;
+                    if (criterion.State == OfficialCriterionState.Missed)
+                    {
+                        result.SafetyRetrainingItems.Add(criterion);
+                    }
+                    else if (criterion.State == OfficialCriterionState.NotMeasured)
+                    {
+                        result.SafetyUnmeasuredItems.Add(criterion);
+                    }
+                }
+            }
+
+            if (applicable == 0)
+            {
+                result.SafetyVerdict = OfficialSafetyVerdict.NotEvaluated;
+                return;
+            }
+
+            if (result.SafetyRetrainingItems.Count > 0)
+            {
+                // 要再訓練と未計測が併存する場合は両方のリストを残して表示する。
+                result.SafetyVerdict = OfficialSafetyVerdict.RetrainingRequired;
+                return;
+            }
+
+            result.SafetyVerdict = result.SafetyUnmeasuredItems.Count > 0
+                ? OfficialSafetyVerdict.EvaluationIncomplete
+                : OfficialSafetyVerdict.Confirmed;
+        }
+
+        static void ApplyTimeVerdict(
+            OfficialTrainingResult result,
+            OfficialTrainingObservation observation)
+        {
+            int comparable = 0;
+            for (int i = 0; i < observation.ActivityTargets.Count; i++)
+            {
+                OfficialActivityTimeTarget target = observation.ActivityTargets[i];
+                if (target == null) continue;
+
+                if (!target.IsComparable)
+                {
+                    result.UncomparableTargets.Add(target);
+                    continue;
+                }
+
+                comparable++;
+                if (target.IsExceeded) result.ExceededTargets.Add(target);
+            }
+
+            if (comparable == 0)
+            {
+                result.TimeVerdict = OfficialTimeVerdict.NotEvaluated;
+                return;
+            }
+
+            result.TimeVerdict = result.ExceededTargets.Count > 0
+                ? OfficialTimeVerdict.ImprovementRequired
+                : OfficialTimeVerdict.WithinTargets;
         }
 
         static OfficialScoreSection NewSection(
@@ -454,75 +512,9 @@ namespace VRTraining.MVP
             };
         }
 
-        static void FinalizeMeasuredSection(OfficialScoreSection section)
-        {
-            int measured = section.MeasuredCount;
-            section.IsScored = measured > 0;
-            section.Score = section.IsScored
-                ? RoundOneDecimal(section.AchievedCount * 100f / measured)
-                : 0f;
-        }
-
-        static void BuildResponseTimeSection(
-            float elapsedSeconds,
-            OfficialScoreSection section)
-        {
-            float safeElapsed = Mathf.Max(0f, elapsedSeconds);
-            section.Criteria.Add(new OfficialCriterionResult
-            {
-                Code = "T-01",
-                Label = "訓練完了まで180秒以内",
-                Detail = "所要時間 " + FormatTime(safeElapsed) +
-                         "（180/240/300/420秒のシミュレーション基準）",
-                State = safeElapsed <= 180f
-                    ? OfficialCriterionState.Achieved
-                    : OfficialCriterionState.Missed
-            });
-            section.IsScored = true;
-            section.Score = CalculateResponseTimeScore(safeElapsed);
-        }
-
-        static float CalculateOverall(IReadOnlyList<OfficialScoreSection> sections)
-        {
-            float weightedScore = 0f;
-            float availableWeight = 0f;
-            for (int i = 0; i < sections.Count; i++)
-            {
-                OfficialScoreSection section = sections[i];
-                if (!section.IsScored) continue;
-
-                float weight = GetWeight(section.Dimension);
-                weightedScore += section.Score * weight;
-                availableWeight += weight;
-            }
-
-            return availableWeight > 0f
-                ? weightedScore / availableWeight
-                : 0f;
-        }
-
-        static float GetWeight(OfficialScoreDimension dimension)
-        {
-            switch (dimension)
-            {
-                case OfficialScoreDimension.Procedure: return ProcedureWeight;
-                case OfficialScoreDimension.Coordination: return CoordinationWeight;
-                case OfficialScoreDimension.Safety: return SafetyWeight;
-                case OfficialScoreDimension.ResponseTime: return ResponseTimeWeight;
-                default: return 0f;
-            }
-        }
-
         static float RoundOneDecimal(float value)
         {
             return Mathf.Round(value * 10f) / 10f;
-        }
-
-        static string FormatTime(float seconds)
-        {
-            int totalSeconds = Mathf.Max(0, Mathf.FloorToInt(seconds));
-            return (totalSeconds / 60).ToString("00") + ":" +
-                   (totalSeconds % 60).ToString("00");
         }
     }
 }
