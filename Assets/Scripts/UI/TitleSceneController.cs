@@ -144,6 +144,10 @@ public sealed class TitleSceneController : MonoBehaviour
 
     static string titleLoadedScenarioPath = string.Empty;
 
+    public const string ScenarioRequiredMessage = "シナリオを選択してください";
+    static readonly Color LoadedScenarioTextColor = Color.white;
+    static readonly Color ScenarioRequiredTextColor = new Color(1f, 0.82f, 0.25f, 1f);
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetSceneHook()
     {
@@ -402,6 +406,11 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public void SelectSingle()
     {
+        if (!EnsureTitleScenarioLoaded())
+        {
+            return;
+        }
+
         multiplayerSession?.StopSession();
         SelectedMultiplayerRole = MultiplayerRole.None;
         roleSelectOrigin = RoleSelectOrigin.Single;
@@ -424,6 +433,11 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public void ShowHostRoom()
     {
+        if (!EnsureTitleScenarioLoaded())
+        {
+            return;
+        }
+
         ResetSlaveWaitingState();
         SelectedRole = TrainingRole.None;
         SelectedMultiplayerRole = MultiplayerRole.Host;
@@ -914,6 +928,14 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
+        UseTitleScenario(scenario, path);
+    }
+
+    /// <summary>
+    /// タイトル画面でロードしたシナリオとして登録し、タイトル画面を表示し直す。
+    /// </summary>
+    public void UseTitleScenario(ScenarioDefinition scenario, string path)
+    {
         multiplayerSession?.StopSession();
         ScenarioRuntimeState.SetActive(scenario, path);
         titleLoadedScenarioPath = path;
@@ -1049,7 +1071,7 @@ public sealed class TitleSceneController : MonoBehaviour
         RectTransform rect = loadedScenarioText.rectTransform;
         rect.sizeDelta = new Vector2(700f, 55f);
         rect.localScale = Vector3.one;
-        loadedScenarioText.color = Color.white;
+        loadedScenarioText.color = LoadedScenarioTextColor;
         loadedScenarioText.fontSize = 32f;
         loadedScenarioText.enableAutoSizing = true;
         loadedScenarioText.fontSizeMin = 18f;
@@ -1075,13 +1097,7 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
-        bool shouldShow =
-            ScenarioRuntimeState.HasActiveScenario &&
-            !string.IsNullOrWhiteSpace(titleLoadedScenarioPath) &&
-            string.Equals(
-                ScenarioRuntimeState.ActiveFilePath,
-                titleLoadedScenarioPath,
-                System.StringComparison.OrdinalIgnoreCase);
+        bool shouldShow = HasTitleLoadedScenario();
         loadedScenarioText.gameObject.SetActive(shouldShow);
         if (!shouldShow)
         {
@@ -1095,12 +1111,58 @@ public sealed class TitleSceneController : MonoBehaviour
             scenarioName = ScenarioRuntimeState.ActiveScenario.scenarioName;
         }
         loadedScenarioText.text = "ロードしたシナリオ：" + scenarioName;
+        loadedScenarioText.color = LoadedScenarioTextColor;
+        RebuildLoadedScenarioTextLayout();
+    }
 
+    void ShowScenarioRequiredMessage()
+    {
+        if (loadedScenarioText == null)
+        {
+            Debug.LogWarning("TitleSceneController: " + ScenarioRequiredMessage, this);
+            return;
+        }
+
+        loadedScenarioText.text = ScenarioRequiredMessage;
+        loadedScenarioText.color = ScenarioRequiredTextColor;
+        loadedScenarioText.gameObject.SetActive(true);
+        RebuildLoadedScenarioTextLayout();
+    }
+
+    void RebuildLoadedScenarioTextLayout()
+    {
         RectTransform column = loadedScenarioText.transform.parent as RectTransform;
         if (column != null)
         {
             LayoutRebuilder.ForceRebuildLayoutImmediate(column);
         }
+    }
+
+    /// <summary>
+    /// シングルとHostはタイトルでロードしたシナリオで訓練する。未ロードならタイトルへ戻して促す。
+    /// SlaveはHostのシナリオを受け取るため、この確認を通らない。
+    /// </summary>
+    bool EnsureTitleScenarioLoaded()
+    {
+        if (HasTitleLoadedScenario())
+        {
+            return true;
+        }
+
+        ShowTitle();
+        ShowScenarioRequiredMessage();
+        SelectButton(scenarioLoadButton != null ? scenarioLoadButton : titleStartButton);
+        return false;
+    }
+
+    static bool HasTitleLoadedScenario()
+    {
+        return ScenarioRuntimeState.HasActiveScenario &&
+               !string.IsNullOrWhiteSpace(titleLoadedScenarioPath) &&
+               string.Equals(
+                   ScenarioRuntimeState.ActiveFilePath,
+                   titleLoadedScenarioPath,
+                   System.StringComparison.OrdinalIgnoreCase);
     }
 
     void CreateOrConnectMultiplayerPanels(RectTransform canvasTransform)

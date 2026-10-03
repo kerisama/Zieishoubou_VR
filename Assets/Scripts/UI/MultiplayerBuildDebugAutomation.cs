@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
+using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -8,6 +10,9 @@ using UnityEngine.UI;
 /// <summary>
 /// Standalone-player smoke test used only when the process is launched with
 /// -lan-build-debug=host, -lan-build-debug=fireman, or -lan-build-debug=escort.
+/// The Host loads the scenario given with -lan-build-debug-scenario=&lt;path&gt;;
+/// otherwise Scenario/test.json is searched upward from the player folder.
+/// Slaves run without a local scenario and receive the Host's one.
 /// A normal Editor or player launch is unaffected.
 /// </summary>
 public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
@@ -21,6 +26,9 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
     }
 
     const string ArgumentPrefix = "-lan-build-debug=";
+    const string ScenarioArgumentPrefix = "-lan-build-debug-scenario=";
+    const string DefaultScenarioRelativePath = "Scenario/test.json";
+    const int DefaultScenarioSearchDepth = 5;
     const string LogPrefix = "[LAN_BUILD_DEBUG]";
     const float HardTimeoutSeconds = 180f;
     const float PositionHoldSeconds = 6f;
@@ -230,6 +238,12 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
             yield break;
         }
 
+        yield return VerifyScenarioRequired(title);
+        if (failed)
+        {
+            yield break;
+        }
+
         if (!ClickButton(title.TitlePanel, "Start"))
         {
             yield break;
@@ -246,26 +260,30 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
             yield break;
         }
         yield return WaitFor(() => title.ModeSelect.activeSelf, 3f, "ModeSelect reopen");
-        if (!ClickButton(title.ModeSelect, "Single"))
+        // Single requires a scenario loaded on the Title screen, which only the Host has.
+        if (participant == DebugParticipant.Host)
         {
-            yield break;
+            if (!ClickButton(title.ModeSelect, "Single"))
+            {
+                yield break;
+            }
+            yield return WaitFor(() => title.RoleSelect.activeSelf, 3f, "Single -> RoleSelect");
+            if (!ClickButton(title.RoleSelect, "Report"))
+            {
+                yield break;
+            }
+            yield return WaitFor(() => title.RoleInfo.activeSelf, 3f, "RoleSelect -> RoleInfo");
+            if (!ClickButton(title.RoleInfo, "Return"))
+            {
+                yield break;
+            }
+            yield return WaitFor(() => title.RoleSelect.activeSelf, 3f, "RoleInfo Return");
+            if (!ClickButton(title.RoleSelect, "Return"))
+            {
+                yield break;
+            }
+            yield return WaitFor(() => title.ModeSelect.activeSelf, 3f, "RoleSelect Return");
         }
-        yield return WaitFor(() => title.RoleSelect.activeSelf, 3f, "Single -> RoleSelect");
-        if (!ClickButton(title.RoleSelect, "Report"))
-        {
-            yield break;
-        }
-        yield return WaitFor(() => title.RoleInfo.activeSelf, 3f, "RoleSelect -> RoleInfo");
-        if (!ClickButton(title.RoleInfo, "Return"))
-        {
-            yield break;
-        }
-        yield return WaitFor(() => title.RoleSelect.activeSelf, 3f, "RoleInfo Return");
-        if (!ClickButton(title.RoleSelect, "Return"))
-        {
-            yield break;
-        }
-        yield return WaitFor(() => title.ModeSelect.activeSelf, 3f, "RoleSelect Return");
 
         if (!ClickButton(title.ModeSelect, "Multi"))
         {
@@ -925,6 +943,119 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
             yield break;
         }
         Log("RETURN_TITLE_SYNC_OK");
+    }
+
+    IEnumerator VerifyScenarioRequired(TitleSceneController title)
+    {
+        if (!ClickButton(title.TitlePanel, "Start"))
+        {
+            yield break;
+        }
+        yield return WaitFor(() => title.ModeSelect.activeSelf, 3f, "Title -> ModeSelect");
+        if (!ClickButton(title.ModeSelect, "Single"))
+        {
+            yield break;
+        }
+        yield return null;
+        if (!IsScenarioRequiredShown(title, "Single"))
+        {
+            yield break;
+        }
+
+        if (!ClickButton(title.TitlePanel, "Start"))
+        {
+            yield break;
+        }
+        yield return WaitFor(() => title.ModeSelect.activeSelf, 3f, "Title -> ModeSelect");
+        if (!ClickButton(title.ModeSelect, "Multi"))
+        {
+            yield break;
+        }
+        yield return WaitFor(() => title.MultiPlay.activeSelf, 3f, "ModeSelect -> MultiPlay");
+        if (!ClickButton(title.MultiPlay, "Host"))
+        {
+            yield break;
+        }
+        yield return null;
+        if (!IsScenarioRequiredShown(title, "Host"))
+        {
+            yield break;
+        }
+        Log("SCENARIO_REQUIRED_OK");
+
+        if (participant != DebugParticipant.Host)
+        {
+            yield break;
+        }
+
+        string scenarioPath = ResolveScenarioPath(Environment.GetCommandLineArgs());
+        if (string.IsNullOrEmpty(scenarioPath))
+        {
+            Fail("scenario file not found; pass " + ScenarioArgumentPrefix + "<path>");
+            yield break;
+        }
+        if (!ScenarioFileSystem.TryLoadFromPath(
+                scenarioPath,
+                out ScenarioDefinition scenario,
+                out string loadedPath,
+                out string error))
+        {
+            Fail("scenario load failed: " + error);
+            yield break;
+        }
+
+        title.UseTitleScenario(scenario, loadedPath);
+        yield return null;
+        Log("SCENARIO_LOADED path=" + loadedPath);
+    }
+
+    bool IsScenarioRequiredShown(TitleSceneController title, string route)
+    {
+        if (!title.TitlePanel.activeSelf || title.RoleSelect.activeSelf || title.HostRoom.activeSelf)
+        {
+            Fail(route + " proceeded without a loaded scenario");
+            return false;
+        }
+
+        TMP_Text message = title.LoadedScenarioText;
+        if (message == null || !message.gameObject.activeInHierarchy ||
+            message.text != TitleSceneController.ScenarioRequiredMessage)
+        {
+            Fail(route + " did not show the scenario required message");
+            return false;
+        }
+        return true;
+    }
+
+    static string ResolveScenarioPath(string[] arguments)
+    {
+        if (arguments != null)
+        {
+            for (int i = 0; i < arguments.Length; i++)
+            {
+                string argument = arguments[i] ?? string.Empty;
+                if (argument.StartsWith(ScenarioArgumentPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    string requested = argument.Substring(ScenarioArgumentPrefix.Length).Trim('"');
+                    return string.IsNullOrWhiteSpace(requested)
+                        ? string.Empty
+                        : Path.GetFullPath(requested);
+                }
+            }
+        }
+
+        DirectoryInfo directory = Directory.GetParent(Application.dataPath);
+        for (int depth = 0; directory != null && depth <= DefaultScenarioSearchDepth; depth++)
+        {
+            string candidate = Path.Combine(directory.FullName, DefaultScenarioRelativePath);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+            directory = directory.Parent;
+        }
+
+        return string.Empty;
     }
 
     IEnumerator WaitFor(Func<bool> condition, float timeoutSeconds, string operation)
