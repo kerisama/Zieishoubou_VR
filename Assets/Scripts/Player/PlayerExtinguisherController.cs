@@ -273,7 +273,7 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     void AddMissingExtinguisherColliders()
     {
-        Renderer[] renderers = FindObjectsByType<Renderer>(FindObjectsSortMode.None);
+        Renderer[] renderers = FindObjectsByType<Renderer>();
 
         foreach (Renderer item in renderers)
         {
@@ -473,8 +473,7 @@ public class PlayerExtinguisherController : MonoBehaviour
     {
         FireExtinguishable nearest = null;
         float bestSqr = radius * radius;
-        foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>(
-                     FindObjectsSortMode.None))
+        foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>())
         {
             if (fire == null || fire.IsExtinguished || fire.IsUnextinguishable) continue;
             float sqr = (fire.transform.position - point).sqrMagnitude;

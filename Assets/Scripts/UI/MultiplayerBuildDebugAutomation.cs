@@ -156,7 +156,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
         yield return WaitFor(
             () =>
             {
-                title = FindFirstObjectByType<TitleSceneController>();
+                title = FindAnyObjectByType<TitleSceneController>();
                 return title != null && title.TitlePanel != null && title.ModeSelect != null &&
                        title.MultiPlay != null && title.HostRoom != null &&
                        title.SlaveRoom != null && title.RoleSelect != null &&
@@ -851,8 +851,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
     IEnumerator ExerciseCustomerCommand(Transform localPlayer)
     {
         CustomerAgentMove[] customers = FindObjectsByType<CustomerAgentMove>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         CustomerAgentMove customer = null;
         for (int i = 0; i < customers.Length; i++)
         {
@@ -1144,8 +1143,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
     {
         Scene activeScene = SceneManager.GetActiveScene();
         ScenarioObjectMarker[] markers = FindObjectsByType<ScenarioObjectMarker>(
-            FindObjectsInactive.Exclude,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Exclude);
         for (int i = 0; i < markers.Length; i++)
         {
             ScenarioObjectMarker marker = markers[i];
@@ -1159,8 +1157,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
         }
 
         Transform[] transforms = FindObjectsByType<Transform>(
-            FindObjectsInactive.Exclude,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Exclude);
         for (int i = 0; i < transforms.Length; i++)
         {
             Transform candidate = transforms[i];
@@ -1232,8 +1229,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
     {
         Scene activeScene = SceneManager.GetActiveScene();
         FireExtinguishable[] fires = FindObjectsByType<FireExtinguishable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < fires.Length; i++)
         {
             if (fires[i].gameObject.scene == activeScene && fires[i].CanBeExtinguished)
@@ -1248,8 +1244,7 @@ public sealed class MultiplayerBuildDebugAutomation : MonoBehaviour
     {
         Scene activeScene = SceneManager.GetActiveScene();
         FireExtinguishable[] fires = FindObjectsByType<FireExtinguishable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < fires.Length; i++)
         {
             if (fires[i].gameObject.scene == activeScene && fires[i].IsExtinguished)

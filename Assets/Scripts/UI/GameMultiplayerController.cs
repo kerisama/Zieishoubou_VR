@@ -1529,16 +1529,14 @@ public sealed class GameMultiplayerController : MonoBehaviour
     void CacheAuthorityEntities()
     {
         CustomerAgentMove[] customers = FindObjectsByType<CustomerAgentMove>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < customers.Length; i++)
         {
             AddAgent(customers[i]);
         }
 
         EmployeeAgentMove[] employees = FindObjectsByType<EmployeeAgentMove>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < employees.Length; i++)
         {
             AddAgent(employees[i]);
@@ -1546,8 +1544,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         agents.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
 
         FireExtinguishable[] sceneFires = FindObjectsByType<FireExtinguishable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < sceneFires.Length; i++)
         {
             FireExtinguishable fire = sceneFires[i];
@@ -1569,8 +1566,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
 
         var cachedExtinguisherObjects = new HashSet<GameObject>();
         Transform[] sceneTransforms = FindObjectsByType<Transform>(
-            FindObjectsInactive.Exclude,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Exclude);
         for (int i = 0; i < sceneTransforms.Length; i++)
         {
             Transform candidate = sceneTransforms[i];

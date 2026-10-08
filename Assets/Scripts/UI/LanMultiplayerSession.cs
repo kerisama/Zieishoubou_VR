@@ -50,7 +50,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         {
             if (instance == null && !applicationQuitting)
             {
-                instance = FindFirstObjectByType<LanMultiplayerSession>();
+                instance = FindAnyObjectByType<LanMultiplayerSession>();
                 if (instance == null)
                 {
                     instance = new GameObject(nameof(LanMultiplayerSession))

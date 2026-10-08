@@ -58,10 +58,12 @@ namespace VRTraining.MVP.Tests
             state.Fire.EastRouteBlocked = true;
             CompleteThroughFireReport(state);
             Complete(state, RoleActionId.SelectRoute, "East", "Player");
+            Complete(state, RoleActionId.BlockElevator);
             Complete(state, RoleActionId.GuideCustomers, null, "Player");
             Complete(state, RoleActionId.SearchRemaining, null, "Player");
-            Complete(state, RoleActionId.ReportEvacComplete, null, "Player");
+            Complete(state, RoleActionId.GuideStraggler, null, "Player");
             state.UpdateCustomerCounts(state.CustomerTotal, 0, 0);
+            Complete(state, RoleActionId.ReportEvacComplete, null, "Player");
             state.ElapsedTime = 100f;
 
             OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(
@@ -81,10 +83,12 @@ namespace VRTraining.MVP.Tests
             state.Fire.EastRouteBlocked = true;
             CompleteThroughFireReport(state);
             Complete(state, RoleActionId.SelectRoute, "West", "Player");
+            Complete(state, RoleActionId.BlockElevator);
             Complete(state, RoleActionId.GuideCustomers, null, "Player");
             Complete(state, RoleActionId.SearchRemaining, null, "Player");
-            Complete(state, RoleActionId.ReportEvacComplete, null, "Player");
+            Complete(state, RoleActionId.GuideStraggler, null, "Player");
             state.UpdateCustomerCounts(state.CustomerTotal, 0, 0);
+            Complete(state, RoleActionId.ReportEvacComplete, null, "Player");
             state.ElapsedTime = 100f;
 
             OfficialTrainingResult result = OfficialTrainingEvaluator.Evaluate(

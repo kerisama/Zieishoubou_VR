@@ -21,9 +21,9 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
 
     readonly List<GameObject> initialCustomers = new List<GameObject>();
     readonly List<FireExtinguishable> initialFires = new List<FireExtinguishable>();
-    readonly HashSet<int> evacuatedCustomerIds = new HashSet<int>();
-    readonly Dictionary<int, FireOutcomeInspection> outcomeInspections =
-        new Dictionary<int, FireOutcomeInspection>();
+    readonly HashSet<EntityId> evacuatedCustomerIds = new HashSet<EntityId>();
+    readonly Dictionary<EntityId, FireOutcomeInspection> outcomeInspections =
+        new Dictionary<EntityId, FireOutcomeInspection>();
 
     Scene trainingScene;
     Transform localPlayer;
@@ -91,8 +91,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
 
         initialCustomers.Clear();
         CustomerAgentMove[] customers = Object.FindObjectsByType<CustomerAgentMove>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < customers.Length; i++)
         {
             CustomerAgentMove customer = customers[i];
@@ -105,8 +104,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
 
         initialFires.Clear();
         FireExtinguishable[] fires = Object.FindObjectsByType<FireExtinguishable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < fires.Length; i++)
         {
             FireExtinguishable fire = fires[i];
@@ -260,7 +258,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
             return;
         }
 
-        if (instance.evacuatedCustomerIds.Add(customer.GetInstanceID()))
+        if (instance.evacuatedCustomerIds.Add(customer.GetEntityId()))
         {
             instance.lastCustomerEvacuatedAt = instance.Now;
         }
@@ -787,7 +785,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
 
     void RegisterOutcomeInspection(FireExtinguishable fire)
     {
-        int id = fire.GetInstanceID();
+        EntityId id = fire.GetEntityId();
         if (outcomeInspections.ContainsKey(id)) return;
 
         outcomeInspections.Add(id, new FireOutcomeInspection

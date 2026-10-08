@@ -1036,8 +1036,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     void RefreshPracticeDisplay()
     {
         FireExtinguishable[] fires = Object.FindObjectsByType<FireExtinguishable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
 
         int activeFireCount = 0;
         int unextinguishableCount = 0;
@@ -1150,8 +1149,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         }
 
         FireExtinguishable[] fires = Object.FindObjectsByType<FireExtinguishable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
 
         for (int i = 0; i < fires.Length; i++)
         {

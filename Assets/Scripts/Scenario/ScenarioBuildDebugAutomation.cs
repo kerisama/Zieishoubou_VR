@@ -80,7 +80,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
         yield return WaitFor(
             () =>
             {
-                title = FindFirstObjectByType<TitleSceneController>();
+                title = FindAnyObjectByType<TitleSceneController>();
                 return title != null && title.TitlePanel != null;
             },
             20f,
@@ -90,12 +90,12 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
         if (!ClickButton(title.TitlePanel, "ScenarioBuild")) yield break;
         yield return WaitFor(
             () => SceneManager.GetActiveScene().name == "Game" &&
-                  FindFirstObjectByType<ScenarioBuildController>() != null,
+                  FindAnyObjectByType<ScenarioBuildController>() != null,
             30f,
             "Title -> ScenarioBuild");
         if (failed) yield break;
 
-        ScenarioBuildController editor = FindFirstObjectByType<ScenarioBuildController>();
+        ScenarioBuildController editor = FindAnyObjectByType<ScenarioBuildController>();
         GameObject editorUi = FindSceneObject("UIforScenarioBuild");
         if (editor == null || editorUi == null || !editorUi.activeInHierarchy)
         {
@@ -111,7 +111,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
         Camera camera = Camera.main;
         if (camera == null)
         {
-            camera = FindFirstObjectByType<Camera>();
+            camera = FindAnyObjectByType<Camera>();
         }
         if (camera == null || !camera.orthographic || Vector3.Dot(camera.transform.forward, Vector3.down) < 0.99f)
         {
@@ -234,7 +234,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
         if (!ClickButton(editorUi, "Quit")) yield break;
         yield return WaitFor(
             () => SceneManager.GetActiveScene().name == "Title" &&
-                  FindFirstObjectByType<TitleSceneController>() != null,
+                  FindAnyObjectByType<TitleSceneController>() != null,
             20f,
             "ScenarioBuild -> Title");
         if (failed) yield break;
@@ -244,7 +244,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
             yield break;
         }
 
-        title = FindFirstObjectByType<TitleSceneController>();
+        title = FindAnyObjectByType<TitleSceneController>();
         if (!ClickButton(title.TitlePanel, "Start")) yield break;
         yield return WaitFor(() => title.ModeSelect.activeSelf, 5f, "ModeSelect");
         if (failed || !ClickButton(title.ModeSelect, "Single")) yield break;
@@ -375,7 +375,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
             return false;
         }
 
-        CustomerAgentMove customer = FindFirstObjectByType<CustomerAgentMove>();
+        CustomerAgentMove customer = FindAnyObjectByType<CustomerAgentMove>();
         if (customer == null || customer.knowledgeMode != CustomerAgentMove.KnowledgeMode.PartialKnown ||
             customer.knownGoalsManual == null || customer.knownGoalsManual.Length != 1)
         {
@@ -393,7 +393,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
         bool foundFiremanEmployee = false;
         bool foundEscortEmployee = false;
         foreach (EmployeeAgentMove employee in FindObjectsByType<EmployeeAgentMove>(
-                     FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                     FindObjectsInactive.Exclude))
         {
             foundReportEmployee |= employee.behaviorMode ==
                                    EmployeeAgentMove.EmployeeBehavior.EmergencyCallMode;
@@ -408,7 +408,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
             return false;
         }
 
-        FireSpreadController fire = FindFirstObjectByType<FireSpreadController>();
+        FireSpreadController fire = FindAnyObjectByType<FireSpreadController>();
         if (fire == null || fire.SpreadEnabled)
         {
             Fail("no-spread fire setting was not applied");
@@ -427,7 +427,7 @@ public sealed class ScenarioBuildDebugAutomation : MonoBehaviour
     static ScenarioObjectMarker[] FindActiveMarkers()
     {
         return FindObjectsByType<ScenarioObjectMarker>(
-            FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            FindObjectsInactive.Exclude);
     }
 
     bool InvokePrivate(object target, string methodName, params object[] arguments)

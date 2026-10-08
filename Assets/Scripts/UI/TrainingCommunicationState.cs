@@ -229,8 +229,7 @@ public sealed class TrainingCommunicationState : MonoBehaviour
         bool observedFire = false;
         bool activeFire = false;
         FireExtinguishable[] fires = Object.FindObjectsByType<FireExtinguishable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < fires.Length; i++)
         {
             FireExtinguishable fire = fires[i];
@@ -265,8 +264,7 @@ public sealed class TrainingCommunicationState : MonoBehaviour
         var allFires = new List<FireExtinguishable>();
         var relevantFires = new List<FireExtinguishable>();
         FireExtinguishable[] fires = Object.FindObjectsByType<FireExtinguishable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
+            FindObjectsInactive.Include);
         for (int i = 0; i < fires.Length; i++)
         {
             FireExtinguishable fire = fires[i];

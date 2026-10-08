@@ -113,8 +113,7 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     int SendCommandToNearbyCustomers(Vector3 aimDirection)
     {
-        CustomerAgentMove[] customerActions = FindObjectsByType<CustomerAgentMove>(
-            FindObjectsSortMode.None);
+        CustomerAgentMove[] customerActions = FindObjectsByType<CustomerAgentMove>();
         int affectedCustomers = 0;
 
         foreach (CustomerAgentMove action in customerActions)
@@ -152,8 +151,7 @@ public class PlayerCustomerCommand : MonoBehaviour
             return;
         }
 
-        CustomerAgentMove[] customerActions = FindObjectsByType<CustomerAgentMove>(
-            FindObjectsSortMode.None);
+        CustomerAgentMove[] customerActions = FindObjectsByType<CustomerAgentMove>();
 
         if (isLeading)
         {
@@ -192,8 +190,7 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     int CountNearbyCustomers()
     {
-        CustomerAgentMove[] customers = FindObjectsByType<CustomerAgentMove>(
-            FindObjectsSortMode.None);
+        CustomerAgentMove[] customers = FindObjectsByType<CustomerAgentMove>();
         int count = 0;
         for (int i = 0; i < customers.Length; i++)
         {

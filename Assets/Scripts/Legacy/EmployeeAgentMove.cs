@@ -856,8 +856,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         bool anyUnextinguishable = false;
         bool allExtinguished = true;
         foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>(
-                     FindObjectsInactive.Include,
-                     FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (fire == null || fire.gameObject.scene != gameObject.scene)
             {
@@ -1181,8 +1180,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         // Fireタグが設定されていない既存の火災オブジェクトにも対応する。
-        foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>(
-                     FindObjectsSortMode.None))
+        foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>())
         {
             if (!fire || fire.IsExtinguished || !fire.gameObject.activeInHierarchy) continue;
             float sqr = (transform.position - fire.transform.position).sqrMagnitude;
@@ -1238,8 +1236,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     {
         FireExtinguishable nearest = null;
         float nearestSqr = Mathf.Infinity;
-        foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>(
-                     FindObjectsSortMode.None))
+        foreach (FireExtinguishable fire in FindObjectsByType<FireExtinguishable>())
         {
             if (!fire || fire.IsExtinguished ||
                 fire.IsUnextinguishable ||

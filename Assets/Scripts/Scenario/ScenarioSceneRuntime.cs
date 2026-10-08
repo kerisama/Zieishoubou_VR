@@ -303,7 +303,7 @@ public sealed class ScenarioSceneCatalog
 
         foreach (CustomerAgentMove customer in
                  UnityEngine.Object.FindObjectsByType<CustomerAgentMove>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (IsUsableSceneObject(customer.gameObject))
             {
@@ -313,7 +313,7 @@ public sealed class ScenarioSceneCatalog
 
         foreach (EmployeeAgentMove employee in
                  UnityEngine.Object.FindObjectsByType<EmployeeAgentMove>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (IsUsableSceneObject(employee.gameObject))
             {
@@ -323,7 +323,7 @@ public sealed class ScenarioSceneCatalog
 
         foreach (FireExtinguishable fire in
                  UnityEngine.Object.FindObjectsByType<FireExtinguishable>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (IsUsableSceneObject(fire.gameObject))
             {
@@ -333,7 +333,7 @@ public sealed class ScenarioSceneCatalog
 
         foreach (PhoneInteractor phone in
                  UnityEngine.Object.FindObjectsByType<PhoneInteractor>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (IsUsableSceneObject(phone.gameObject))
             {
@@ -343,7 +343,7 @@ public sealed class ScenarioSceneCatalog
 
         foreach (Transform transform in
                  UnityEngine.Object.FindObjectsByType<Transform>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (!IsUsableSceneObject(transform.gameObject) ||
                 transform.GetComponentInParent<Canvas>(true) != null ||
@@ -438,7 +438,7 @@ public sealed class ScenarioSceneCatalog
         int exitHeightCount = 0;
         foreach (Transform transform in
                  UnityEngine.Object.FindObjectsByType<Transform>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (transform.gameObject.scene == Scene && transform.CompareTag("Exit"))
             {
@@ -508,7 +508,7 @@ public sealed class ScenarioSceneCatalog
 
         foreach (PlayerMovement movement in
                  UnityEngine.Object.FindObjectsByType<PlayerMovement>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (movement.gameObject.scene != scene)
             {
@@ -539,13 +539,13 @@ public sealed class ScenarioSceneCatalog
 public static class ScenarioPracticeLoader
 {
     const string GameSceneName = "Game";
-    static int appliedSceneHandle = -1;
+    static SceneHandle appliedSceneHandle = SceneHandle.None;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void Reset()
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
-        appliedSceneHandle = -1;
+        appliedSceneHandle = SceneHandle.None;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

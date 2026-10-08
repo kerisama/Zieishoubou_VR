@@ -254,7 +254,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         agent.stoppingDistance = arriveTolerance;  // 【最適化】Awakeで1度だけ設定
         agent.autoRepath = true;
         agent.autoBraking = true;
-        defaultAvoidancePriority = 40 + Mathf.Abs(GetInstanceID()) % 45;
+        defaultAvoidancePriority = 40 + Mathf.Abs(GetEntityId().GetHashCode() % 45);
         agent.avoidancePriority = defaultAvoidancePriority;
 
         workPath           = new NavMeshPath();

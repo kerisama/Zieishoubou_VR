@@ -453,7 +453,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
         }
 
         foreach (Camera camera in UnityEngine.Object.FindObjectsByType<Camera>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (camera.gameObject.scene == gameObject.scene && camera != editCamera)
             {
@@ -1383,7 +1383,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
         }
 
         foreach (Canvas canvas in UnityEngine.Object.FindObjectsByType<Canvas>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (canvas.gameObject.scene == scene)
             {
@@ -1401,7 +1401,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
             return main;
         }
         foreach (Camera camera in UnityEngine.Object.FindObjectsByType<Camera>(
-                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+                     FindObjectsInactive.Include))
         {
             if (camera.gameObject.scene == scene)
             {

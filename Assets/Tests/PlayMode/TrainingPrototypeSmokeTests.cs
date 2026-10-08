@@ -39,12 +39,12 @@ namespace VRTraining.MVP.Tests
             yield return null;
 
             TrainingPrototypeController controller =
-                Object.FindFirstObjectByType<TrainingPrototypeController>();
+                Object.FindAnyObjectByType<TrainingPrototypeController>();
             Assert.That(controller, Is.Not.Null);
             Assert.That(GameObject.Find("S01_Supermarket"), Is.Not.Null);
             Assert.That(GameObject.Find("MVP_Player"), Is.Not.Null);
             Assert.That(Camera.main, Is.Not.Null);
-            Assert.That(Object.FindObjectsByType<TrainingStation>(FindObjectsSortMode.None).Length,
+            Assert.That(Object.FindObjectsByType<TrainingStation>().Length,
                 Is.GreaterThanOrEqualTo(12));
 
             MethodInfo startSession = typeof(TrainingPrototypeController).GetMethod(
@@ -61,10 +61,10 @@ namespace VRTraining.MVP.Tests
             Assert.That(controller.State.TimeLimitSeconds, Is.EqualTo(600f));
             Assert.That(controller.State.VignetteStrength, Is.EqualTo(VignetteStrength.Weak));
             Assert.That(controller.Scenario.customers.total, Is.EqualTo(12));
-            Assert.That(Object.FindObjectsByType<PrototypeCustomerAgent>(FindObjectsSortMode.None).Length,
+            Assert.That(Object.FindObjectsByType<PrototypeCustomerAgent>().Length,
                 Is.EqualTo(12));
 
-            EmployeeNpcManager employees = Object.FindFirstObjectByType<EmployeeNpcManager>();
+            EmployeeNpcManager employees = Object.FindAnyObjectByType<EmployeeNpcManager>();
             Assert.That(employees, Is.Not.Null);
             Assert.That(employees.Avatars.Count, Is.EqualTo(2));
             Assert.That(ActionLogger.I, Is.Not.Null);
@@ -87,7 +87,7 @@ namespace VRTraining.MVP.Tests
 
                 TrainingRole playerRole = roles[roleIndex];
                 TrainingPrototypeController controller =
-                    Object.FindFirstObjectByType<TrainingPrototypeController>();
+                    Object.FindAnyObjectByType<TrainingPrototypeController>();
                 Assert.That(controller, Is.Not.Null);
 
                 InvokeStartSession(controller, playerRole);
@@ -171,11 +171,11 @@ namespace VRTraining.MVP.Tests
             yield return null;
 
             TrainingPrototypeController controller =
-                Object.FindFirstObjectByType<TrainingPrototypeController>();
+                Object.FindAnyObjectByType<TrainingPrototypeController>();
             Assert.That(controller, Is.Not.Null);
             InvokeStartSession(controller, TrainingRole.Reporter);
 
-            FireScenarioController fire = Object.FindFirstObjectByType<FireScenarioController>();
+            FireScenarioController fire = Object.FindAnyObjectByType<FireScenarioController>();
             Assert.That(fire, Is.Not.Null);
             fire.CancelInvoke();
             controller.State.Fire.SmokeLevel = SmokeLevel.None;

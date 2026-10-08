@@ -111,7 +111,7 @@ public sealed class KeypadController : MonoBehaviour
             return false;
         }
 
-        mouseLook = FindFirstObjectByType<MouseLook>();
+        mouseLook = FindAnyObjectByType<MouseLook>();
         keypadPanel.SetActive(false);
 
         // InputDisplay's background is white in the scene, so keep its text visible.
