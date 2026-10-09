@@ -33,7 +33,8 @@ public sealed class ScenarioBuildController : MonoBehaviour
     const float ToolbarHorizontalMargin = 15f;
     const float ToolbarContentWidth = 280f;
     const float ToolbarFirstButtonY = -166f;
-    const float CameraOrbitSensitivity = 0.2f;
+    const float CameraOrbitSensitivity = 0.1f;
+    const float CameraZoomSensitivity = 5.0f;
     const float CameraMinimumPitch = 25f;
     const float CameraMaximumPitch = 90f;
 
@@ -548,7 +549,8 @@ public sealed class ScenarioBuildController : MonoBehaviour
         if (Mathf.Abs(scroll) > 0.001f)
         {
             editCamera.orthographicSize = Mathf.Clamp(
-                editCamera.orthographicSize - scroll * editCamera.orthographicSize * 0.12f,
+                editCamera.orthographicSize -
+                scroll * editCamera.orthographicSize * CameraZoomSensitivity,
                 cameraMinimumSize,
                 cameraMaximumSize);
         }
