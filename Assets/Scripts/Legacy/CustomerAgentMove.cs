@@ -112,6 +112,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
 
     // ---- 内部変数 ----
     NavMeshAgent agent;
+    Rigidbody gravityBody;
     NavMeshPath workPath;
     Transform currentBest;
     bool hasActiveDestination = false;
@@ -251,6 +252,15 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     protected void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
+        gravityBody = GetComponent<Rigidbody>();
+        if (gravityBody == null) gravityBody = gameObject.AddComponent<Rigidbody>();
+        gravityBody.useGravity = true;
+        gravityBody.isKinematic = false;
+        gravityBody.interpolation = RigidbodyInterpolation.Interpolate;
+        gravityBody.constraints |= RigidbodyConstraints.FreezeRotation;
+
+        // 経路探索はNavMeshAgent、実際の移動と落下はRigidbodyが担当する。
+        agent.updatePosition = false;
         agent.stoppingDistance = arriveTolerance;  // 【最適化】Awakeで1度だけ設定
         agent.autoRepath = true;
         agent.autoBraking = true;
@@ -434,6 +444,34 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         {
             hasActiveDestination = false;
         }
+    }
+
+    protected void FixedUpdate()
+    {
+        ApplyNavMeshHorizontalVelocity();
+    }
+
+    void ApplyNavMeshHorizontalVelocity()
+    {
+        if (gravityBody == null || gravityBody.isKinematic) return;
+
+        Vector3 velocity = gravityBody.linearVelocity;
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+        {
+            Vector3 desired = agent.desiredVelocity;
+            velocity.x = desired.x;
+            velocity.z = desired.z;
+            gravityBody.linearVelocity = velocity;
+
+            // 内部の経路位置を物理位置へ追従させ、上下位置はNavMeshに固定しない。
+            Vector3 next = agent.nextPosition;
+            agent.nextPosition = new Vector3(gravityBody.position.x, next.y, gravityBody.position.z);
+            return;
+        }
+
+        velocity.x = 0f;
+        velocity.z = 0f;
+        gravityBody.linearVelocity = velocity;
     }
 
     // ====== ゴール管理（HashSet 最適化） ======

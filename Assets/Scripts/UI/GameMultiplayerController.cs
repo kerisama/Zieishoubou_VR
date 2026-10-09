@@ -1643,6 +1643,16 @@ public sealed class GameMultiplayerController : MonoBehaviour
             {
                 agents[i].NavMeshAgent.enabled = false;
             }
+            Rigidbody body = agents[i].Object != null
+                ? agents[i].Object.GetComponent<Rigidbody>()
+                : null;
+            if (body != null)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.useGravity = false;
+                body.isKinematic = true;
+            }
         }
 
         for (int i = 0; i < fires.Count; i++)
@@ -1733,6 +1743,13 @@ public sealed class GameMultiplayerController : MonoBehaviour
         foreach (Collider collider in clone.GetComponentsInChildren<Collider>(true))
         {
             collider.enabled = false;
+        }
+        foreach (Rigidbody body in clone.GetComponentsInChildren<Rigidbody>(true))
+        {
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            body.useGravity = false;
+            body.isKinematic = true;
         }
 
         remotePlayers[memberId] = new RemotePlayer

@@ -3,31 +3,80 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-[RequireComponent(typeof(CharacterController))]
+[RequireComponent(typeof(Rigidbody))]
 public class PlayerMovement : MonoBehaviour
 {
+    // 既存シーン／Prefabとの参照互換性のため残す。移動はRigidbodyへ一本化する。
     public CharacterController controller;
+    public Rigidbody body;
     public float speed = 12f;
+
+    Vector2 moveInput;
 
     void Awake()
     {
+        if (body == null)
+        {
+            body = GetComponent<Rigidbody>();
+        }
+
+        if (body == null)
+        {
+            body = gameObject.AddComponent<Rigidbody>();
+        }
+
+        body.useGravity = true;
+        body.isKinematic = false;
+        body.interpolation = RigidbodyInterpolation.Interpolate;
+        body.constraints |= RigidbodyConstraints.FreezeRotation;
+
         if (controller == null)
         {
             controller = GetComponent<CharacterController>();
         }
 
-        if (controller == null)
+        // CharacterController.Moveと物理演算が同時に座標を更新しないようにする。
+        if (controller != null)
         {
-            controller = gameObject.AddComponent<CharacterController>();
+            controller.enabled = false;
         }
     }
 
     void Update()
     {
-        Vector2 input = GetMoveInput();
+        moveInput = GetMoveInput();
+    }
 
-        Vector3 move = transform.right * input.x + transform.forward * input.y;
-        controller.Move(move * speed * Time.deltaTime);
+    void FixedUpdate()
+    {
+        if (body == null || body.isKinematic)
+        {
+            return;
+        }
+
+        Vector3 move = transform.right * moveInput.x + transform.forward * moveInput.y;
+        move.y = 0f;
+        move = Vector3.ClampMagnitude(move, 1f) * speed;
+
+        // 水平移動だけを操作し、Y速度は重力と衝突応答に任せる。
+        Vector3 velocity = body.linearVelocity;
+        velocity.x = move.x;
+        velocity.z = move.z;
+        body.linearVelocity = velocity;
+    }
+
+    void OnDisable()
+    {
+        moveInput = Vector2.zero;
+        if (body == null || body.isKinematic)
+        {
+            return;
+        }
+
+        Vector3 velocity = body.linearVelocity;
+        velocity.x = 0f;
+        velocity.z = 0f;
+        body.linearVelocity = velocity;
     }
 
     Vector2 GetMoveInput()
