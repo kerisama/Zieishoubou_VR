@@ -26,7 +26,7 @@ public sealed class PhoneInteractor : MonoBehaviour
             return;
         }
 
-        if (!WasLeftClickPressed() || !IsAimedAtThisPhone())
+        if (!WasPhoneUsePressed() || !IsAimedAtThisPhone())
         {
             return;
         }
@@ -54,7 +54,7 @@ public sealed class PhoneInteractor : MonoBehaviour
             return false;
         }
 
-        Ray ray = interactionCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        Ray ray = MetaQuestInput.GetInteractionRay(interactionCamera);
         RaycastHit[] hits = Physics.RaycastAll(
             ray,
             interactionRange,
@@ -90,8 +90,13 @@ public sealed class PhoneInteractor : MonoBehaviour
         return left.distance.CompareTo(right.distance);
     }
 
-    static bool WasLeftClickPressed()
+    static bool WasPhoneUsePressed()
     {
+        if (MetaQuestInput.IsActive)
+        {
+            return MetaQuestInput.YPressedThisFrame;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {

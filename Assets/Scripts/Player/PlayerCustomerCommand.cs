@@ -356,6 +356,11 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     bool WasCommandPressed()
     {
+        if (MetaQuestInput.APressedThisFrame)
+        {
+            return true;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Keyboard.current != null)
         {
@@ -372,6 +377,11 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     bool WasLeadPressed()
     {
+        if (MetaQuestInput.BPressedThisFrame)
+        {
+            return true;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Keyboard.current != null)
         {
@@ -388,6 +398,11 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     void OnGUI()
     {
+        if (MetaQuestInput.IsActive)
+        {
+            return;
+        }
+
         DrawCrosshair();
     }
 

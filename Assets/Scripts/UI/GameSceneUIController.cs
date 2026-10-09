@@ -407,7 +407,7 @@ public sealed class GameSceneUIController : MonoBehaviour
             else
             {
                 Debug.LogWarning(
-                    "Gキー入力を検出しましたが、画面中央付近に確認可能な炎がありません。",
+                    "確認入力を検出しましたが、照準の先に確認可能な炎がありません。",
                     this);
             }
         }
@@ -1167,7 +1167,7 @@ public sealed class GameSceneUIController : MonoBehaviour
                               TitleSceneController.TrainingRole.Fireman
                 ? "消火係"
                 : "通報係";
-            Debug.Log(roleName + "が炎に向かってGキーを押し、火災を確認しました。", fire);
+            Debug.Log(roleName + "が炎に照準を合わせ、火災を確認しました。", fire);
             return true;
         }
 
@@ -1217,7 +1217,7 @@ public sealed class GameSceneUIController : MonoBehaviour
                 {
                     if (!customerFireWarningGiven)
                     {
-                        return "ToDo（通報・報告）：Eキーで周りの客に「" +
+                        return "ToDo（通報・報告）：Aボタンで周りの客に「" +
                                PlayerCustomerCommand.ReporterFireWarningMessage +
                                "」と伝えてください。";
                     }
@@ -1225,19 +1225,19 @@ public sealed class GameSceneUIController : MonoBehaviour
                 }
                 if (!fireDiscovered)
                 {
-                    return "ToDo（通報・報告）：炎に照準を合わせてGキーで確認してください。";
+                    return "ToDo（通報・報告）：炎に照準を合わせて右トリガーで確認してください。";
                 }
                 if (!reporterSituationShared)
                 {
-                    return "ToDo（通報・報告）：Rキーで他の従業員に火災位置と使えない出口を伝えてください。";
+                    return "ToDo（通報・報告）：Xボタンで他の従業員に火災位置と使えない出口を伝えてください。";
                 }
 
-                return "ToDo（通報・報告）：電話機に照準を合わせて左クリック、またはRキーで119番通報してください。";
+                return "ToDo（通報・報告）：電話機に照準を合わせてYボタンで119番通報してください。";
 
             case TitleSceneController.TrainingRole.Fireman:
                 if (!fireDiscovered && !reporterSituationShared)
                 {
-                    return "ToDo（初期消火）：炎に照準を合わせてGキーで確認するか、通報係から火災情報を受けてください。";
+                    return "ToDo（初期消火）：炎に照準を合わせて右トリガーで確認するか、通報係から火災情報を受けてください。";
                 }
                 if (unextinguishableCount > 0)
                 {
@@ -1745,6 +1745,12 @@ public sealed class GameSceneUIController : MonoBehaviour
 
     static bool WasFireConfirmationPressed()
     {
+        if (MetaQuestInput.IsActive)
+        {
+            return MetaQuestInput.TriggerPressedThisFrame &&
+                   !MetaQuestUIInput.ShouldBlockWorldTrigger;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame)
         {

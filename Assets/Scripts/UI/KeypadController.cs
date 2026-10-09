@@ -642,6 +642,11 @@ public sealed class KeypadController : MonoBehaviour
 
     static bool WasRKeyPressed()
     {
+        if (MetaQuestInput.XPressedThisFrame)
+        {
+            return true;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
         {

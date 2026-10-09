@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 #endif
 
 /// <summary>
-/// supermarket2 内のドアを、画面中央への左クリックで開閉できるようにする。
+/// supermarket2 内のドアを、照準先へのトリガー（デスクトップでは左クリック）で開閉できるようにする。
 /// FBXのドア階層を実行時に検出するため、モデルを再配置した場合も個別設定は不要。
 /// </summary>
 [DisallowMultipleComponent]
@@ -148,7 +148,7 @@ public sealed class SupermarketDoorInteractor : MonoBehaviour
             return null;
         }
 
-        Ray ray = interactionCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        Ray ray = MetaQuestInput.GetInteractionRay(interactionCamera);
         RaycastHit[] hits = Physics.RaycastAll(
             ray,
             interactionRange,
@@ -179,7 +179,7 @@ public sealed class SupermarketDoorInteractor : MonoBehaviour
 
     bool ShouldReserveClickForAnotherInteraction()
     {
-        // 消火器の準備・放射中は、同じ左クリックでドアを誤操作しない。
+        // 消火器の準備・放射中は、同じトリガー入力でドアを誤操作しない。
         if (interactionCamera == null)
         {
             interactionCamera = Camera.main;
@@ -223,6 +223,12 @@ public sealed class SupermarketDoorInteractor : MonoBehaviour
 
     static bool WasLeftClickPressed()
     {
+        if (MetaQuestInput.IsActive)
+        {
+            return MetaQuestInput.TriggerPressedThisFrame &&
+                   !MetaQuestUIInput.ShouldBlockWorldTrigger;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {

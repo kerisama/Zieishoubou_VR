@@ -9,6 +9,8 @@ using UnityEditor;
 public class PlayerExtinguisherController : MonoBehaviour
 {
     public Camera aimCamera;
+    [Tooltip("Optional controller ray origin. The Quest rig assigns the right controller.")]
+    public Transform aimTransform;
     public Transform holdPoint;
     public string extinguisherNameKeyword = "fire_extinguisher";
     public float pickupRange = 3f;
@@ -167,7 +169,7 @@ public class PlayerExtinguisherController : MonoBehaviour
             extinguisherAnimation.IsPinPulled,
             extinguisherAnimation.IsReadyToDischarge);
 
-        // 左クリック1回目で安全ピンを抜き、2回目でホースを抜く。
+        // トリガー（デスクトップでは左クリック）1回目で安全ピンを抜き、2回目でホースを抜く。
         // 取得したフレームは上の分岐を通らないので、拾った直後に
         // ピン抜きまで進んでしまうことはない。
         if (WasLeftClickPressed())
@@ -231,7 +233,7 @@ public class PlayerExtinguisherController : MonoBehaviour
             return null;
         }
 
-        Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        Ray aimRay = GetAimRay();
         RaycastHit[] hits = Physics.RaycastAll(
             aimRay,
             pickupRange,
@@ -383,7 +385,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         dischargeRemaining = Mathf.Max(0f, dischargeRemaining - Time.deltaTime);
         OfficialTrainingSessionTracker.TryRecordExtinguisherDischarge(transform);
 
-        Ray aimRay = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        Ray aimRay = GetAimRay();
         Vector3 effectEndPoint = aimRay.origin + aimRay.direction * sprayEffectRange;
 
         if (Physics.SphereCast(aimRay, extinguishHitRadius, out RaycastHit hit,
@@ -703,6 +705,12 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     bool WasLeftClickPressed()
     {
+        if (MetaQuestInput.IsActive)
+        {
+            return MetaQuestInput.TriggerPressedThisFrame &&
+                   !MetaQuestUIInput.ShouldBlockWorldTrigger;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Mouse.current != null)
         {
@@ -719,6 +727,12 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     bool IsLeftClickHeld()
     {
+        if (MetaQuestInput.IsActive)
+        {
+            return MetaQuestInput.TriggerHeld &&
+                   !MetaQuestUIInput.ShouldBlockWorldTrigger;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Mouse.current != null)
         {
@@ -747,5 +761,15 @@ public class PlayerExtinguisherController : MonoBehaviour
 #else
         return false;
 #endif
+    }
+
+    Ray GetAimRay()
+    {
+        if (aimTransform != null)
+        {
+            return new Ray(aimTransform.position, aimTransform.forward);
+        }
+
+        return MetaQuestInput.GetInteractionRay(aimCamera);
     }
 }
