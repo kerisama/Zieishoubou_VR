@@ -37,12 +37,12 @@ using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 [InitializeOnLoad]
 public static class XRTemplateProjectSetup
 {
-    const int SetupVersion = 3;
+    const int SetupVersion = 4;
     const string MenuPath = "Tools/XR/Apply XR Template Settings";
     const string StateFilePath = "ProjectSettings/XRTemplateSetupVersion.txt";
     const string ResumeKey = "XRTemplateProjectSetup.ResumeAfterImport";
     // 設定内容を変えたときに同じエディタセッション内でも一度だけ再実行されるよう、バージョンを含める。
-    const string AutoRunKey = "XRTemplateProjectSetup.AutoRunAttempted.v3";
+    const string AutoRunKey = "XRTemplateProjectSetup.AutoRunAttempted.v4";
     const string OpenXRPackageSettingsKey = "com.unity.xr.openxr.settings4";
     const string LogPrefix = "[XR Setup] ";
 
@@ -419,6 +419,10 @@ public static class XRTemplateProjectSetup
         // Quest Link などの PC VR では、ヘッドセット装着中にデスクトップのウィンドウが
         // フォーカスを失っても止まらないようにする（テンプレートと同じ）。
         PlayerSettings.runInBackground = true;
+
+        // スキンメッシュ（ピンやホースが動く消火器）は CPU スキニングのままだと、VR の
+        // Single Pass Instanced 描画で表示されない。テンプレートと同じく GPU で処理する。
+        PlayerSettings.meshDeformation = MeshDeformation.GPUBatched;
 
         AddScriptingDefines(NamedBuildTarget.Android);
         AddScriptingDefines(NamedBuildTarget.Standalone);

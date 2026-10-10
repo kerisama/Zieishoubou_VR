@@ -37,6 +37,8 @@ public sealed class ScenarioBuildController : MonoBehaviour
     const float CameraZoomSensitivity = 5.0f;
     const float CameraMinimumPitch = 25f;
     const float CameraMaximumPitch = 90f;
+    // 編集用カメラの開始位置（リセット時もここへ戻る）。
+    static readonly Vector3 InitialCameraPosition = new Vector3(0f, 50f, 0f);
 
     readonly List<ScenarioObjectMarker> placedObjects =
         new List<ScenarioObjectMarker>();
@@ -74,6 +76,19 @@ public sealed class ScenarioBuildController : MonoBehaviour
     bool initialized;
     bool leavingScene;
 
+    /// <summary>
+    /// シナリオ作成は PC の画面でマウスとキーボードを使って行う。
+    /// Meta Quest 単体（Android）などモバイル端末では使えない。
+    /// </summary>
+    public static bool IsSupportedOnThisPlatform => !Application.isMobilePlatform;
+
+    /// <summary>scene がシナリオ作成モードの Game シーンなら true（VR 使用中も PC の画面だけで操作する）。</summary>
+    public static bool IsScenarioBuildScene(Scene scene)
+    {
+        return scene.IsValid() && scene.name == GameSceneName &&
+               TitleSceneController.SelectedGameMode == TitleSceneController.GameMode.ScenarioBuild;
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetSceneHook()
     {
@@ -95,8 +110,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
 
     public static void EnsureForScene(Scene scene, LoadSceneMode loadMode = LoadSceneMode.Single)
     {
-        if (!scene.IsValid() || scene.name != GameSceneName ||
-            TitleSceneController.SelectedGameMode != TitleSceneController.GameMode.ScenarioBuild)
+        if (!IsScenarioBuildScene(scene))
         {
             return;
         }
@@ -479,12 +493,10 @@ public sealed class ScenarioBuildController : MonoBehaviour
         cameraMinimumSize = Mathf.Max(5f, Mathf.Min(bounds.extents.x, bounds.extents.z) * 0.25f);
         cameraMaximumSize = Mathf.Max(desiredSize * 1.75f, cameraMinimumSize + 5f);
         editCamera.orthographicSize = Mathf.Clamp(desiredSize, cameraMinimumSize, cameraMaximumSize);
-        editCamera.transform.position = new Vector3(
-            bounds.center.x,
-            Mathf.Max(bounds.max.y + 50f, catalog.GroundPlaneY + 60f),
-            bounds.center.z);
+        editCamera.transform.position = InitialCameraPosition;
 
-        cameraFocusPoint = new Vector3(bounds.center.x, catalog.GroundPlaneY, bounds.center.z);
+        // 回転・ズームの中心は、開始位置の真下の地面にする。
+        cameraFocusPoint = new Vector3(InitialCameraPosition.x, catalog.GroundPlaneY, InitialCameraPosition.z);
         cameraPitch = CameraMaximumPitch;
         cameraYaw = 0f;
         cameraOrbitDistance = Vector3.Distance(editCamera.transform.position, cameraFocusPoint);

@@ -1596,8 +1596,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 Object = extinguisherObject,
                 Transform = extinguisherTransform,
                 OriginalParent = extinguisherTransform.parent,
-                Animation = extinguisherObject
-                    .GetComponentInChildren<ExtinguisherAnimationController>(true)
+                Animation = ExtinguisherAnimationController.EnsureOn(extinguisherObject)
             };
             extinguishers.Add(item);
             extinguishersById[id] = item;

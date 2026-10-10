@@ -28,7 +28,7 @@ public sealed class VRUIAdapter : MonoBehaviour
 
     void Update()
     {
-        if (!VRRuntime.IsXRActive || Time.unscaledTime < nextScanTime)
+        if (!VRRuntime.UseVRControls || Time.unscaledTime < nextScanTime)
         {
             return;
         }

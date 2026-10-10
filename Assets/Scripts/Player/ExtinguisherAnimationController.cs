@@ -23,6 +23,9 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
 
     const string SafetyPinBoneName = "safety_pin";
     const string NozzleBoneName = "nozzle";
+    // fire_extinguisher.fbx の操作クリップを参照するだけのプレハブ。FBX をそのまま置いた消火器に
+    // 後からこのコンポーネントを付けたとき、クリップをここから取る。
+    const string DefaultClipResourcePath = "Extinguisher/ExtinguisherOperation";
 
     [SerializeField] GameObject animationTarget;
     [SerializeField] AnimationClip operationClip;
@@ -51,6 +54,24 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
 
     public bool IsReadyToDischarge => phase == OperationPhase.ReadyToDischarge;
     public Transform Nozzle => nozzle;
+
+    /// <summary>
+    /// 消火器の操作コンポーネントを返す。Game シーンの消火器は FBX をそのまま置いたもので
+    /// このコンポーネントが付いていないため、無ければ付ける（付けないと拾っても放射できない）。
+    /// </summary>
+    public static ExtinguisherAnimationController EnsureOn(GameObject extinguisher)
+    {
+        if (extinguisher == null)
+        {
+            return null;
+        }
+
+        ExtinguisherAnimationController controller =
+            extinguisher.GetComponentInChildren<ExtinguisherAnimationController>(true);
+        return controller != null
+            ? controller
+            : extinguisher.AddComponent<ExtinguisherAnimationController>();
+    }
 
     void Awake()
     {
@@ -222,6 +243,16 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
 
     void CacheModelParts()
     {
+        if (operationClip == null)
+        {
+            ExtinguisherAnimationController defaults =
+                Resources.Load<ExtinguisherAnimationController>(DefaultClipResourcePath);
+            if (defaults != null)
+            {
+                operationClip = defaults.operationClip;
+            }
+        }
+
         if (animationTarget == null)
         {
             animationTarget = FindAnimationTarget();
@@ -297,12 +328,12 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
 
         if (pinTrackActive && safetyPin != null)
         {
-            operationClip.SampleAnimation(animationTarget, pinClipTime);
+            SampleClip(pinClipTime);
             Vector3 pinPosition = safetyPin.localPosition;
             Quaternion pinRotation = safetyPin.localRotation;
             Vector3 pinScale = safetyPin.localScale;
 
-            operationClip.SampleAnimation(animationTarget, hoseClipTime);
+            SampleClip(hoseClipTime);
 
             safetyPin.localPosition = pinPosition;
             safetyPin.localRotation = pinRotation;
@@ -310,7 +341,23 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
             return;
         }
 
-        operationClip.SampleAnimation(animationTarget, hoseClipTime);
+        SampleClip(hoseClipTime);
+    }
+
+    /// <summary>
+    /// FBX をそのまま置いた消火器では、サンプリング対象が持ち手に付けた本体そのものになる。
+    /// クリップがルートの位置を書き換えても持つ位置からずれないよう、ルートの姿勢は元に戻す。
+    /// </summary>
+    void SampleClip(float time)
+    {
+        Transform root = animationTarget.transform;
+        root.GetLocalPositionAndRotation(out Vector3 position, out Quaternion rotation);
+        Vector3 scale = root.localScale;
+
+        operationClip.SampleAnimation(animationTarget, time);
+
+        root.SetLocalPositionAndRotation(position, rotation);
+        root.localScale = scale;
     }
 
     /// <summary>
@@ -318,6 +365,12 @@ public sealed class ExtinguisherAnimationController : MonoBehaviour
     /// </summary>
     bool HasUsableClip()
     {
+        if (operationClip == null || animationTarget == null)
+        {
+            // 非アクティブな消火器に後から付けた場合は、Awake より先に呼ばれることがある。
+            CacheModelParts();
+        }
+
         if (operationClip != null && animationTarget != null)
         {
             return true;

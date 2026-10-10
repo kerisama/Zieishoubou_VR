@@ -21,6 +21,8 @@ public sealed class VRPlayerRig : MonoBehaviour
     const float SnapTurnReleaseThreshold = 0.35f;
     static readonly Vector3 HoldPointOffset = new Vector3(0f, -0.04f, 0.08f);
     static readonly Quaternion HoldPointRotation = Quaternion.Euler(10f, 0f, 0f);
+    // 消火器は底面が原点なので、そのままでは手の上に乗って見える。高さの 30% ぶん下げて持たせる。
+    const float HoldHeightDropRatio = 0.3f;
 
     static VRPlayerRig active;
 
@@ -37,6 +39,7 @@ public sealed class VRPlayerRig : MonoBehaviour
     Transform rightController;
     Transform rightRayOrigin;
     Transform holdPoint;
+    PlayerExtinguisherController extinguisherController;
     bool snapTurnLatched;
     bool detached;
 
@@ -263,9 +266,13 @@ public sealed class VRPlayerRig : MonoBehaviour
             return;
         }
 
+        Quaternion rotation = rightController.rotation * HoldPointRotation;
+        float drop = extinguisherController != null
+            ? extinguisherController.HeldExtinguisherHeight * HoldHeightDropRatio
+            : 0f;
         holdPoint.SetPositionAndRotation(
-            rightController.TransformPoint(HoldPointOffset),
-            rightController.rotation * HoldPointRotation);
+            rightController.TransformPoint(HoldPointOffset) + rotation * (Vector3.down * drop),
+            rotation);
     }
 
     void ConfigureGameplayComponents()
@@ -288,16 +295,15 @@ public sealed class VRPlayerRig : MonoBehaviour
             movement.movementOrientation = headCamera.transform;
         }
 
-        PlayerExtinguisherController extinguisher =
-            GetComponentInChildren<PlayerExtinguisherController>(true);
-        if (extinguisher != null)
+        extinguisherController = GetComponentInChildren<PlayerExtinguisherController>(true);
+        if (extinguisherController != null)
         {
             if (rightRayOrigin != null)
             {
-                extinguisher.aimTransform = rightRayOrigin;
+                extinguisherController.aimTransform = rightRayOrigin;
             }
 
-            extinguisher.holdPoint = holdPoint;
+            extinguisherController.holdPoint = holdPoint;
         }
 
         Cursor.lockState = CursorLockMode.None;

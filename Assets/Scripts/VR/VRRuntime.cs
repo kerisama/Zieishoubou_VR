@@ -9,6 +9,7 @@ using UnityEngine.XR;
 /// シーンのプレイヤーやカメラへ XR リグを取り付ける常駐オブジェクト。
 /// XR が起動していない場合（ヘッドセット未接続の PC 版など）は何もせず、
 /// 従来のキーボード／マウス操作のまま動く。
+/// シナリオ作成モードは PC の画面専用で、HMD には VRDesktopOnlyNotice が案内を表示する。
 /// </summary>
 [DefaultExecutionOrder(-10000)]
 [DisallowMultipleComponent]
@@ -19,23 +20,32 @@ public sealed class VRRuntime : MonoBehaviour
     static VRRuntime instance;
     static int cachedFrame = -1;
     static bool cachedXRActive;
+    static bool cachedDesktopOnly;
 
-    bool wasXRActive;
+    bool wasUsingVRControls;
 
     /// <summary>HMD への描画（XR Display Subsystem）が動作中なら true。</summary>
     public static bool IsXRActive
     {
         get
         {
-            if (cachedFrame != Time.frameCount)
-            {
-                cachedFrame = Time.frameCount;
-                cachedXRActive = IsDisplayRunning();
-            }
-
+            RefreshCache();
             return cachedXRActive;
         }
     }
+
+    /// <summary>PC の画面だけで操作するモード（シナリオ作成）なら true。</summary>
+    public static bool IsDesktopOnlyMode
+    {
+        get
+        {
+            RefreshCache();
+            return cachedDesktopOnly;
+        }
+    }
+
+    /// <summary>VR のリグ・コントローラー操作・VR 用 UI を使うなら true。</summary>
+    public static bool UseVRControls => IsXRActive && !IsDesktopOnlyMode;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
@@ -43,6 +53,19 @@ public sealed class VRRuntime : MonoBehaviour
         instance = null;
         cachedFrame = -1;
         cachedXRActive = false;
+        cachedDesktopOnly = false;
+    }
+
+    static void RefreshCache()
+    {
+        if (cachedFrame == Time.frameCount)
+        {
+            return;
+        }
+
+        cachedFrame = Time.frameCount;
+        cachedXRActive = IsDisplayRunning();
+        cachedDesktopOnly = ScenarioBuildController.IsScenarioBuildScene(SceneManager.GetActiveScene());
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -78,14 +101,15 @@ public sealed class VRRuntime : MonoBehaviour
         host.AddComponent<VRUIAdapter>();
         host.AddComponent<VRUINavigator>();
         host.AddComponent<VRHud>();
+        host.AddComponent<VRDesktopOnlyNotice>();
     }
 
     void Update()
     {
         // OpenXR はセッションの準備が整ってからディスプレイを開始するので、シーン読み込みの
         // 時点ではまだ XR が動いていないことが多い。動き出したフレームで改めて構成する。
-        bool xrActive = IsXRActive;
-        if (xrActive && !wasXRActive)
+        bool useVRControls = UseVRControls;
+        if (useVRControls && !wasUsingVRControls)
         {
             for (int index = 0; index < SceneManager.sceneCount; index++)
             {
@@ -93,12 +117,14 @@ public sealed class VRRuntime : MonoBehaviour
             }
         }
 
-        wasXRActive = xrActive;
+        wasUsingVRControls = useVRControls;
     }
 
     static void ConfigureScene(Scene scene)
     {
-        if (!scene.IsValid() || !scene.isLoaded || !IsXRActive)
+        // シナリオ作成モードは PC の画面とマウス・キーボードだけで操作するので、VR 用には構成しない。
+        if (!scene.IsValid() || !scene.isLoaded || !IsXRActive ||
+            ScenarioBuildController.IsScenarioBuildScene(scene))
         {
             return;
         }
@@ -106,7 +132,7 @@ public sealed class VRRuntime : MonoBehaviour
         EnsureInstance();
         VRUIAdapter.PrepareEventSystem();
 
-        // 非アクティブなプレイヤー（シナリオ編集中など）にも付けておき、有効化された時点でリグを作る。
+        // 非アクティブなプレイヤーにも付けておき、有効化された時点でリグを作る。
         GameObject player = ScenarioSceneCatalog.FindPlayerObject(scene);
         if (player != null && player.GetComponent<PlayerMovement>() != null)
         {

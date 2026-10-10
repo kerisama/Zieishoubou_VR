@@ -31,6 +31,8 @@ public sealed class ScenarioObjectMarker : MonoBehaviour
 /// </summary>
 public sealed class ScenarioSceneCatalog
 {
+    const float FloorProbeHeight = 0.5f;
+
     readonly Dictionary<ScenarioObjectKind, GameObject> templates =
         new Dictionary<ScenarioObjectKind, GameObject>();
     readonly HashSet<GameObject> originalObjects = new HashSet<GameObject>();
@@ -62,6 +64,13 @@ public sealed class ScenarioSceneCatalog
 
     public float GetTemplateHeight(ScenarioObjectKind kind)
     {
+        // 消火器は床に置く物。複製元（Game シーンの DebugObjects 内）は天井近くの高さにあるので、
+        // その高さを使うと天井に配置されてしまう。
+        if (kind == ScenarioObjectKind.Extinguisher)
+        {
+            return GroundPlaneY;
+        }
+
         GameObject template = GetTemplate(kind);
         return template != null ? template.transform.position.y : GroundPlaneY;
     }
@@ -118,9 +127,74 @@ public sealed class ScenarioSceneCatalog
         {
             PrepareEditorPreview(instance);
         }
+        if (record.kind == ScenarioObjectKind.Extinguisher)
+        {
+            PlaceOnFloor(instance);
+        }
         EnsureClickableCollider(instance);
         instance.SetActive(true);
         return instance;
+    }
+
+    /// <summary>
+    /// 見た目の底面がその地点の床に接する高さへ置き直す。
+    /// 以前の版で天井近くの高さに保存されたシナリオの消火器も、これで床置きになる。
+    /// </summary>
+    void PlaceOnFloor(GameObject instance)
+    {
+        Vector3 position = instance.transform.position;
+        float bottomOffset = 0f;
+        bool hasBounds = false;
+        Bounds bounds = default;
+        foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>(true))
+        {
+            // 非アクティブなレンダラーの bounds は原点の空の箱になるので使わない。
+            if (!renderer.gameObject.activeInHierarchy ||
+                renderer is ParticleSystemRenderer || renderer is LineRenderer ||
+                renderer is TrailRenderer)
+            {
+                continue;
+            }
+
+            if (hasBounds)
+            {
+                bounds.Encapsulate(renderer.bounds);
+            }
+            else
+            {
+                bounds = renderer.bounds;
+                hasBounds = true;
+            }
+        }
+        if (hasBounds)
+        {
+            bottomOffset = position.y - bounds.min.y;
+        }
+
+        position.y = FindFloorHeight(position, instance.transform) + bottomOffset;
+        instance.transform.position = position;
+    }
+
+    /// <summary>配置面（GroundPlaneY）付近で、実際の床の表面の高さを探す。</summary>
+    float FindFloorHeight(Vector3 point, Transform ignoredRoot)
+    {
+        Vector3 origin = new Vector3(point.x, GroundPlaneY + FloorProbeHeight, point.z);
+        RaycastHit[] hits = Physics.RaycastAll(
+            origin, Vector3.down, FloorProbeHeight * 2f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        Array.Sort(hits, (left, right) => left.distance.CompareTo(right.distance));
+        foreach (RaycastHit hit in hits)
+        {
+            Transform hitTransform = hit.collider.transform;
+            if (hitTransform.IsChildOf(ignoredRoot) ||
+                hit.collider is CharacterController ||
+                hit.collider.GetComponentInParent<ScenarioObjectMarker>() != null)
+            {
+                continue;
+            }
+            return hit.point.y;
+        }
+        return GroundPlaneY;
     }
 
     public static EmployeeAgentMove.EmployeeBehavior ToEmployeeBehavior(

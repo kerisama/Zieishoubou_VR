@@ -38,7 +38,7 @@ public sealed class VRInput : MonoBehaviour
     Transform rightRayOrigin;
     NearFarInteractor rightInteractor;
 
-    public static bool IsActive => instance != null && VRRuntime.IsXRActive;
+    public static bool IsActive => instance != null && VRRuntime.UseVRControls;
 
     public static bool TriggerPressedThisFrame =>
         IsActive && instance.rightTrigger.WasPressedThisFrame();

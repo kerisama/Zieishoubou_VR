@@ -45,6 +45,9 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     public GameObject HeldExtinguisher => heldExtinguisher;
 
+    /// <summary>持っている消火器の高さ（m）。拾った時点の見た目の大きさから測る。持っていなければ 0。</summary>
+    public float HeldExtinguisherHeight { get; private set; }
+
     /// <summary>安全ピンを抜き終えたか。ToDo表示の「消火器：使用可能です」に対応する。</summary>
     public bool IsExtinguisherUsable =>
         heldExtinguisher != null &&
@@ -134,6 +137,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         }
 
         heldExtinguisher = extinguisher;
+        HeldExtinguisherHeight = MeasureHeight(extinguisher);
         originalParent = heldExtinguisher.transform.parent;
         heldBody = heldExtinguisher.GetComponent<Rigidbody>();
         heldColliders = heldExtinguisher.GetComponentsInChildren<Collider>();
@@ -152,10 +156,35 @@ public class PlayerExtinguisherController : MonoBehaviour
 
         SetHeldCollidersEnabled(false);
         dischargeRemaining = dischargeDuration;
-        extinguisherAnimation = heldExtinguisher
-            .GetComponentInChildren<ExtinguisherAnimationController>(true);
+        extinguisherAnimation = ExtinguisherAnimationController.EnsureOn(heldExtinguisher);
         extinguisherAnimation?.ResetToStowed();
         OfficialTrainingSessionTracker.TryRecordExtinguisherPickup(transform);
+    }
+
+    static float MeasureHeight(GameObject extinguisher)
+    {
+        bool hasBounds = false;
+        Bounds bounds = default;
+        foreach (Renderer renderer in extinguisher.GetComponentsInChildren<Renderer>())
+        {
+            if (renderer is ParticleSystemRenderer || renderer is LineRenderer ||
+                renderer is TrailRenderer)
+            {
+                continue;
+            }
+
+            if (hasBounds)
+            {
+                bounds.Encapsulate(renderer.bounds);
+            }
+            else
+            {
+                bounds = renderer.bounds;
+                hasBounds = true;
+            }
+        }
+
+        return hasBounds ? bounds.size.y : 0f;
     }
 
     void UpdateHeldExtinguisherOperation()
@@ -540,6 +569,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         extinguisherAnimation?.ResetToStowed();
 
         heldExtinguisher = null;
+        HeldExtinguisherHeight = 0f;
         originalParent = null;
         heldBody = null;
         heldColliders = null;

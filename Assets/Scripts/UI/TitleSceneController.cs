@@ -322,6 +322,12 @@ public sealed class TitleSceneController : MonoBehaviour
         SetButtonAction(titleStartButton, ShowModeSelect);
         SetButtonAction(reconButton, OpenRecon);
         SetButtonAction(scenarioBuildButton, OpenScenarioBuild);
+        if (scenarioBuildButton != null && !ScenarioBuildController.IsSupportedOnThisPlatform)
+        {
+            // シナリオ作成は PC の画面で行うので、Meta Quest 単体では選べないようにする。
+            scenarioBuildButton.interactable = false;
+            AppendButtonLabel(scenarioBuildButton, "（PC版のみ）");
+        }
         if (scenarioLoadButton != null)
         {
             SetButtonAction(scenarioLoadButton, LoadScenarioFromTitle);
@@ -905,6 +911,11 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public void OpenScenarioBuild()
     {
+        if (!ScenarioBuildController.IsSupportedOnThisPlatform)
+        {
+            return;
+        }
+
         multiplayerSession?.StopSession();
         SelectedRole = TrainingRole.None;
         SelectedMultiplayerRole = MultiplayerRole.None;
@@ -1408,6 +1419,15 @@ public sealed class TitleSceneController : MonoBehaviour
         }
         text.textWrappingMode = TextWrappingModes.Normal;
         text.overflowMode = TextOverflowModes.Ellipsis;
+    }
+
+    static void AppendButtonLabel(Button button, string suffix)
+    {
+        TMP_Text text = button != null ? button.GetComponentInChildren<TMP_Text>(true) : null;
+        if (text != null && !text.text.EndsWith(suffix, System.StringComparison.Ordinal))
+        {
+            text.text += suffix;
+        }
     }
 
     static void SetButtonAction(Button button, UnityAction action)
