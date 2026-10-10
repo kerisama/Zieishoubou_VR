@@ -416,10 +416,42 @@ public static class ScenarioFileSystem
 #elif UNITY_STANDALONE_WIN
         return ShowWindowsDialog(false, directory, string.Empty);
 #else
-        Debug.LogWarning("このプラットフォームではOSファイルダイアログを利用できません。");
-        return string.Empty;
+        return PickNextScenarioFile(directory);
 #endif
     }
+
+#if !UNITY_EDITOR && !UNITY_STANDALONE_WIN
+    static int nextScenarioFileIndex;
+
+    /// <summary>
+    /// OS のファイルダイアログがない環境（Meta Quest など）では、保存フォルダー内の
+    /// シナリオを、読込を実行するたびに名前順で 1 つずつ切り替えて選ぶ。
+    /// </summary>
+    static string PickNextScenarioFile(string directory)
+    {
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(directory, "*." + JsonExtension);
+        }
+        catch (Exception exception)
+        {
+            Debug.LogWarning("シナリオ保存フォルダーを読めませんでした: " + exception.Message);
+            return string.Empty;
+        }
+
+        if (files.Length == 0)
+        {
+            Debug.LogWarning("シナリオがありません。次のフォルダーに JSON を配置してください: " + directory);
+            return string.Empty;
+        }
+
+        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+        string selected = files[nextScenarioFileIndex % files.Length];
+        nextScenarioFileIndex = (nextScenarioFileIndex + 1) % files.Length;
+        return selected;
+    }
+#endif
 
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
     const int OfnExplorer = 0x00080000;

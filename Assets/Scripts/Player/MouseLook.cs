@@ -35,12 +35,23 @@ public class MouseLook : MonoBehaviour
 
     void OnEnable()
     {
+        if (VRInput.IsActive)
+        {
+            return;
+        }
+
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }
 
     void Update()
     {
+        // VR では HMD がカメラを動かす。一時停止の解除などで再び有効化されても視点を上書きしない。
+        if (VRInput.IsActive)
+        {
+            return;
+        }
+
         Vector2 mouseDelta = GetMouseDelta() * mouseSensitivity * Time.deltaTime;
 
         xRotation -= mouseDelta.y;

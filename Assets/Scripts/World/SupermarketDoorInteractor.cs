@@ -148,7 +148,7 @@ public sealed class SupermarketDoorInteractor : MonoBehaviour
             return null;
         }
 
-        Ray ray = MetaQuestInput.GetInteractionRay(interactionCamera);
+        Ray ray = VRInput.GetInteractionRay(interactionCamera);
         RaycastHit[] hits = Physics.RaycastAll(
             ray,
             interactionRange,
@@ -223,10 +223,10 @@ public sealed class SupermarketDoorInteractor : MonoBehaviour
 
     static bool WasLeftClickPressed()
     {
-        if (MetaQuestInput.IsActive)
+        if (VRInput.IsActive)
         {
-            return MetaQuestInput.TriggerPressedThisFrame &&
-                   !MetaQuestUIInput.ShouldBlockWorldTrigger;
+            return VRInput.TriggerPressedThisFrame &&
+                   !VRInput.IsPointerOverInteractiveUI;
         }
 
 #if ENABLE_INPUT_SYSTEM

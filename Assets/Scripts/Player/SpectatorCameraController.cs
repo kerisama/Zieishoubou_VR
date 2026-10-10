@@ -15,21 +15,42 @@ public sealed class SpectatorCameraController : MonoBehaviour
     [SerializeField, Min(0.1f)] float verticalSpeed = 6f;
     [SerializeField, Min(1f)] float boostMultiplier = 3f;
     [SerializeField, Min(1f)] float mouseSensitivity = 100f;
+    [SerializeField, Min(0.1f)] float vrMoveSpeed = 3f;
+    [SerializeField, Min(1f)] float vrSnapTurnAngle = 45f;
 
     float pitch;
     float yaw;
+    VRPlayerRig xrRig;
+    bool vrTurnLatched;
+
+    /// <summary>
+    /// true のときは観戦用に別カメラを作らず、プレイヤーのカメラ（XR の頭）をそのまま使う。
+    /// 呼び出し側はプレイヤーカメラを無効化してはいけない。
+    /// </summary>
+    public bool UsesSourceCamera => xrRig != null;
 
     /// <summary>
     /// 既存のプレイヤーカメラを複製して観戦カメラを作る。URPのカメラ設定と
     /// AudioListenerをそのまま引き継げるので、見え方と音が変わらない。
     /// 元のカメラはプレイヤーに付けたまま無効化するだけなので、
     /// 他プレイヤーの複製元としての階層は壊れない。
+    /// VR では頭の追従を保つため、カメラを複製せず XR リグごと自由移動させる。
     /// </summary>
     public static SpectatorCameraController CreateFrom(Camera source)
     {
         if (source == null)
         {
             return null;
+        }
+
+        VRPlayerRig rig = VRPlayerRig.Active;
+        if (VRInput.IsActive && rig != null && rig.Origin != null && rig.HeadCamera == source)
+        {
+            SpectatorCameraController vrController =
+                new GameObject("Spectator Rig Controller").AddComponent<SpectatorCameraController>();
+            vrController.xrRig = rig;
+            rig.DetachForSpectating();
+            return vrController;
         }
 
         GameObject spectator = Instantiate(
@@ -65,6 +86,12 @@ public sealed class SpectatorCameraController : MonoBehaviour
 
     public void Release()
     {
+        if (xrRig != null)
+        {
+            xrRig.ReattachAfterSpectating();
+            xrRig = null;
+        }
+
         Destroy(gameObject);
     }
 
@@ -77,6 +104,11 @@ public sealed class SpectatorCameraController : MonoBehaviour
 
     void OnEnable()
     {
+        if (VRInput.IsActive)
+        {
+            return;
+        }
+
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }
@@ -86,8 +118,49 @@ public sealed class SpectatorCameraController : MonoBehaviour
         // リザルトやポーズで timeScale が 0 になっても視点操作は残したいので
         // 実時間で進める。
         float deltaTime = Time.unscaledDeltaTime;
+        if (xrRig != null)
+        {
+            UpdateXRFlight(deltaTime);
+            return;
+        }
+
         UpdateLook(deltaTime);
         UpdateFlight(deltaTime);
+    }
+
+    /// <summary>
+    /// VR 観戦: 左スティックで頭の向きへ水平移動、右スティック上下で昇降、左右でスナップターン。
+    /// </summary>
+    void UpdateXRFlight(float deltaTime)
+    {
+        if (xrRig.Origin == null || xrRig.HeadCamera == null || VRUINavigator.HasNavigableUI)
+        {
+            return;
+        }
+
+        Transform head = xrRig.HeadCamera.transform;
+        Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+        Vector3 right = Vector3.ProjectOnPlane(head.right, Vector3.up).normalized;
+        Vector2 moveInput = VRInput.LeftStick;
+        Vector2 turnInput = VRInput.RightStick;
+
+        Vector3 move = (right * moveInput.x + forward * moveInput.y) * vrMoveSpeed;
+        if (Mathf.Abs(turnInput.y) > Mathf.Abs(turnInput.x))
+        {
+            move += Vector3.up * (turnInput.y * verticalSpeed * 0.5f);
+        }
+
+        xrRig.Origin.transform.position += move * deltaTime;
+
+        if (vrTurnLatched)
+        {
+            vrTurnLatched = Mathf.Abs(turnInput.x) >= 0.35f;
+        }
+        else if (Mathf.Abs(turnInput.x) >= 0.75f && Mathf.Abs(turnInput.x) > Mathf.Abs(turnInput.y))
+        {
+            vrTurnLatched = true;
+            xrRig.Origin.RotateAroundCameraUsingOriginUp(Mathf.Sign(turnInput.x) * vrSnapTurnAngle);
+        }
     }
 
     void UpdateLook(float deltaTime)

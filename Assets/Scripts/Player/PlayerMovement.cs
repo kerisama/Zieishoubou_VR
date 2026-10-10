@@ -12,7 +12,7 @@ public class PlayerMovement : MonoBehaviour
     public float speed = 12f;
     [Tooltip("Comfort-oriented movement speed used while a headset is active.")]
     public float vrSpeed = 2.5f;
-    [Tooltip("Movement is relative to this transform. The Quest rig assigns the HMD camera.")]
+    [Tooltip("Movement is relative to this transform. The XR rig assigns the HMD camera.")]
     public Transform movementOrientation;
 
     Vector2 moveInput;
@@ -68,7 +68,7 @@ public class PlayerMovement : MonoBehaviour
 
         Vector3 move = right * moveInput.x + forward * moveInput.y;
         move.y = 0f;
-        float movementSpeed = MetaQuestInput.IsActive ? vrSpeed : speed;
+        float movementSpeed = VRInput.IsActive ? vrSpeed : speed;
         move = Vector3.ClampMagnitude(move, 1f) * movementSpeed;
 
         // 水平移動だけを操作し、Y速度は重力と衝突応答に任せる。
@@ -94,9 +94,12 @@ public class PlayerMovement : MonoBehaviour
 
     Vector2 GetMoveInput()
     {
-        if (MetaQuestInput.IsActive)
+        if (VRInput.IsActive)
         {
-            return Vector2.ClampMagnitude(MetaQuestInput.LeftStick, 1f);
+            // UI の項目を選べる間は、スティックを UI の選択に使う。
+            return VRUINavigator.HasNavigableUI
+                ? Vector2.zero
+                : Vector2.ClampMagnitude(VRInput.LeftStick, 1f);
         }
 
 #if ENABLE_INPUT_SYSTEM

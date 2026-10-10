@@ -4,12 +4,14 @@
   <Project Path="OpenXRSampleStarterAssets.csproj" />
   <Project Path="Assembly-CSharp-Editor.csproj" />
   <Project Path="ControllerSample.csproj" />
+  <Project Path="Unity.XR.Interaction.Toolkit.Samples.StarterAssets.csproj" />
   <Project Path="VRTraining.MVP.Runtime.csproj" />
   <Project Path="VRTraining.MVP.EditModeTests.csproj" />
   <Project Path="OpenXRTrackingOriginSample.csproj" />
   <Project Path="VRTraining.Fire.Runtime.csproj" />
   <Project Path="CustomCompositionLayerFeature.csproj" />
   <Project Path="VRTraining.MVP.PlayModeTests.csproj" />
+  <Project Path="Unity.XR.Interaction.Toolkit.Samples.StarterAssets.Editor.csproj" />
   <Project Path="VRTraining.MVP.Editor.csproj" />
   <Project Path="VRTraining.Fire.PlayModeTests.csproj" />
   <Project Path="URPWizard.csproj" />

@@ -54,7 +54,7 @@ public sealed class PhoneInteractor : MonoBehaviour
             return false;
         }
 
-        Ray ray = MetaQuestInput.GetInteractionRay(interactionCamera);
+        Ray ray = VRInput.GetInteractionRay(interactionCamera);
         RaycastHit[] hits = Physics.RaycastAll(
             ray,
             interactionRange,
@@ -92,9 +92,9 @@ public sealed class PhoneInteractor : MonoBehaviour
 
     static bool WasPhoneUsePressed()
     {
-        if (MetaQuestInput.IsActive)
+        if (VRInput.IsActive)
         {
-            return MetaQuestInput.YPressedThisFrame;
+            return VRInput.YPressedThisFrame;
         }
 
 #if ENABLE_INPUT_SYSTEM

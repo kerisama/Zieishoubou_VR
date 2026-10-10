@@ -356,9 +356,12 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     bool WasCommandPressed()
     {
-        if (MetaQuestInput.APressedThisFrame)
+        // A は UI の決定にも使うので、UI を操作できる間は客への指示にしない。
+        if (VRInput.IsActive)
         {
-            return true;
+            return VRInput.APressedThisFrame &&
+                   !VRInput.IsPointerOverInteractiveUI &&
+                   !VRUINavigator.HasNavigableUI;
         }
 
 #if ENABLE_INPUT_SYSTEM
@@ -377,7 +380,7 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     bool WasLeadPressed()
     {
-        if (MetaQuestInput.BPressedThisFrame)
+        if (VRInput.BPressedThisFrame)
         {
             return true;
         }
@@ -398,7 +401,7 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     void OnGUI()
     {
-        if (MetaQuestInput.IsActive)
+        if (VRInput.IsActive)
         {
             return;
         }

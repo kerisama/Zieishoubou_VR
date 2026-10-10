@@ -874,11 +874,15 @@ public sealed class GameSceneUIController : MonoBehaviour
         SuspendSpectatorPlayerControls();
 
         // プレイヤー側のカメラと音声は観戦カメラへ譲る。
-        playerCamera.enabled = false;
-        AudioListener playerListener = playerCamera.GetComponent<AudioListener>();
-        if (playerListener != null)
+        // VR では同じカメラ（HMD）を使い続けるので無効化しない。
+        if (!spectatorCamera.UsesSourceCamera)
         {
-            playerListener.enabled = false;
+            playerCamera.enabled = false;
+            AudioListener playerListener = playerCamera.GetComponent<AudioListener>();
+            if (playerListener != null)
+            {
+                playerListener.enabled = false;
+            }
         }
 
         HideReportingUi();
@@ -1745,10 +1749,10 @@ public sealed class GameSceneUIController : MonoBehaviour
 
     static bool WasFireConfirmationPressed()
     {
-        if (MetaQuestInput.IsActive)
+        if (VRInput.IsActive)
         {
-            return MetaQuestInput.TriggerPressedThisFrame &&
-                   !MetaQuestUIInput.ShouldBlockWorldTrigger;
+            return VRInput.TriggerPressedThisFrame &&
+                   !VRInput.IsPointerOverInteractiveUI;
         }
 
 #if ENABLE_INPUT_SYSTEM

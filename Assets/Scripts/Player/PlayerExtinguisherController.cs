@@ -8,8 +8,11 @@ using UnityEditor;
 
 public class PlayerExtinguisherController : MonoBehaviour
 {
+    /// <summary>デスクトップ操作時の消火器の保持位置（カメラからの相対位置）。</summary>
+    public static readonly Vector3 DefaultHoldPointOffset = new Vector3(0.35f, -0.85f, 0.75f);
+
     public Camera aimCamera;
-    [Tooltip("Optional controller ray origin. The Quest rig assigns the right controller.")]
+    [Tooltip("Optional controller ray origin. The XR rig assigns the right controller.")]
     public Transform aimTransform;
     public Transform holdPoint;
     public string extinguisherNameKeyword = "fire_extinguisher";
@@ -548,7 +551,7 @@ public class PlayerExtinguisherController : MonoBehaviour
         GameObject holdObject = new GameObject("Extinguisher Hold Point");
         Transform parent = aimCamera != null ? aimCamera.transform : transform;
         holdObject.transform.SetParent(parent);
-        holdObject.transform.localPosition = new Vector3(0.35f, -0.85f, 0.75f);
+        holdObject.transform.localPosition = DefaultHoldPointOffset;
         holdObject.transform.localRotation = Quaternion.identity;
         holdPoint = holdObject.transform;
     }
@@ -705,10 +708,10 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     bool WasLeftClickPressed()
     {
-        if (MetaQuestInput.IsActive)
+        if (VRInput.IsActive)
         {
-            return MetaQuestInput.TriggerPressedThisFrame &&
-                   !MetaQuestUIInput.ShouldBlockWorldTrigger;
+            return VRInput.TriggerPressedThisFrame &&
+                   !VRInput.IsPointerOverInteractiveUI;
         }
 
 #if ENABLE_INPUT_SYSTEM
@@ -727,10 +730,10 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     bool IsLeftClickHeld()
     {
-        if (MetaQuestInput.IsActive)
+        if (VRInput.IsActive)
         {
-            return MetaQuestInput.TriggerHeld &&
-                   !MetaQuestUIInput.ShouldBlockWorldTrigger;
+            return VRInput.TriggerHeld &&
+                   !VRInput.IsPointerOverInteractiveUI;
         }
 
 #if ENABLE_INPUT_SYSTEM
@@ -749,6 +752,11 @@ public class PlayerExtinguisherController : MonoBehaviour
 
     bool WasDropPressed()
     {
+        if (VRInput.IsActive)
+        {
+            return VRInput.GripPressedThisFrame;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Keyboard.current != null)
         {
@@ -770,6 +778,6 @@ public class PlayerExtinguisherController : MonoBehaviour
             return new Ray(aimTransform.position, aimTransform.forward);
         }
 
-        return MetaQuestInput.GetInteractionRay(aimCamera);
+        return VRInput.GetInteractionRay(aimCamera);
     }
 }

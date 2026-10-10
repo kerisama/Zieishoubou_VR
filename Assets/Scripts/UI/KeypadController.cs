@@ -642,7 +642,7 @@ public sealed class KeypadController : MonoBehaviour
 
     static bool WasRKeyPressed()
     {
-        if (MetaQuestInput.XPressedThisFrame)
+        if (VRInput.XPressedThisFrame)
         {
             return true;
         }

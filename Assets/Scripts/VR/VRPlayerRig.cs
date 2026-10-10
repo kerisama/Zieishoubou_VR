@@ -1,0 +1,357 @@
+using Unity.XR.CoreUtils;
+using UnityEngine;
+using UnityEngine.XR;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+
+/// <summary>
+/// ローカルプレイヤーに XR リグを取り付け、HMD とコントローラーで操作できるようにする。
+/// 移動・衝突は従来どおり PlayerMovement（Rigidbody）が担当し、ここでは
+/// 頭の位置合わせ、スナップターン、右手レイと消火器の保持位置の受け渡しを行う。
+/// </summary>
+/// <remarks>
+/// プレイヤーはリモート表示やシナリオ配置のために複製されることがある。
+/// 複製側ではこのコンポーネントが XR リグを取り除いてから自分自身も削除する。
+/// </remarks>
+[DefaultExecutionOrder(-9000)]
+[DisallowMultipleComponent]
+public sealed class VRPlayerRig : MonoBehaviour
+{
+    const float SnapTurnAngle = 45f;
+    const float SnapTurnPressThreshold = 0.75f;
+    const float SnapTurnReleaseThreshold = 0.35f;
+    static readonly Vector3 HoldPointOffset = new Vector3(0f, -0.04f, 0.08f);
+    static readonly Quaternion HoldPointRotation = Quaternion.Euler(10f, 0f, 0f);
+
+    static VRPlayerRig active;
+
+    readonly VRRigUtility.RecenterRequest recenter = new VRRigUtility.RecenterRequest();
+
+    XROrigin origin;
+    Camera headCamera;
+    Rigidbody body;
+    PlayerMovement movement;
+    MeshRenderer bodyRenderer;
+    bool bodyRendererHidden;
+    Vector3 authoredCameraLocalPosition;
+    Vector3 originLocalPosition;
+    Transform rightController;
+    Transform rightRayOrigin;
+    Transform holdPoint;
+    bool snapTurnLatched;
+    bool detached;
+
+    /// <summary>現在のローカルプレイヤーのリグ（XR 動作中のみ）。</summary>
+    public static VRPlayerRig Active => active;
+
+    public XROrigin Origin => origin;
+    public Camera HeadCamera => headCamera;
+    public bool IsDetached => detached;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        active = null;
+    }
+
+    void Awake()
+    {
+        if (!IsAuthoritativePlayer())
+        {
+            StripFromClone();
+            Destroy(this);
+            return;
+        }
+
+        active = this;
+        movement = GetComponent<PlayerMovement>();
+        body = GetComponent<Rigidbody>();
+        bodyRenderer = GetComponent<MeshRenderer>();
+        headCamera = GetComponentInChildren<Camera>(true);
+        if (headCamera != null)
+        {
+            authoredCameraLocalPosition = headCamera.transform.localPosition;
+        }
+
+        originLocalPosition = FindFloorLocalPosition();
+        origin = VRRigUtility.CreateRig(transform, headCamera);
+        if (origin == null)
+        {
+            return;
+        }
+
+        origin.transform.localPosition = originLocalPosition;
+        FindRightHand();
+        CreateHoldPoint();
+        ConfigureGameplayComponents();
+    }
+
+    void OnEnable()
+    {
+        Application.onBeforeRender += UpdateHoldPoint;
+        VRRigUtility.SetTrackingOriginListener(HandleTrackingOriginUpdated, true);
+    }
+
+    void OnDisable()
+    {
+        Application.onBeforeRender -= UpdateHoldPoint;
+        VRRigUtility.SetTrackingOriginListener(HandleTrackingOriginUpdated, false);
+    }
+
+    void OnDestroy()
+    {
+        if (active == this)
+        {
+            active = null;
+        }
+
+        VRInput.UnregisterRightHand(rightRayOrigin);
+    }
+
+    void Update()
+    {
+        if (origin == null || detached || !VRInput.IsActive)
+        {
+            return;
+        }
+
+        UpdateSnapTurn();
+    }
+
+    void LateUpdate()
+    {
+        if (origin == null)
+        {
+            return;
+        }
+
+        if (!detached && recenter.ConsumeWhenReady())
+        {
+            VRRigUtility.AlignHead(origin, transform.position, transform.forward);
+        }
+
+        UpdateHoldPoint();
+    }
+
+    /// <summary>観戦モード: プレイヤー本体を残したまま、XR リグだけを自由に動かせるようにする。</summary>
+    public void DetachForSpectating()
+    {
+        if (detached || origin == null)
+        {
+            return;
+        }
+
+        detached = true;
+        origin.transform.SetParent(null, true);
+    }
+
+    public void ReattachAfterSpectating()
+    {
+        if (!detached || origin == null)
+        {
+            return;
+        }
+
+        detached = false;
+        origin.transform.SetParent(transform, false);
+        origin.transform.SetLocalPositionAndRotation(originLocalPosition, Quaternion.identity);
+        recenter.Request();
+    }
+
+    bool IsAuthoritativePlayer()
+    {
+        bool anotherPlayerIsActive = active != null && active != this &&
+                                     active.gameObject.scene == gameObject.scene;
+        return !anotherPlayerIsActive &&
+               ScenarioSceneCatalog.FindPlayerObject(gameObject.scene) == gameObject;
+    }
+
+    void StripFromClone()
+    {
+        PlayerExtinguisherController cloneExtinguisher =
+            GetComponentInChildren<PlayerExtinguisherController>(true);
+        foreach (XROrigin cloneOrigin in GetComponentsInChildren<XROrigin>(true))
+        {
+            // リモート表示では、デスクトップ版と同じ位置で消火器を持たせる。
+            if (cloneExtinguisher != null && cloneExtinguisher.holdPoint != null &&
+                cloneExtinguisher.holdPoint.IsChildOf(cloneOrigin.transform))
+            {
+                cloneExtinguisher.holdPoint = CreateDesktopHoldPoint();
+            }
+
+            cloneOrigin.gameObject.SetActive(false);
+            DestroyImmediate(cloneOrigin.gameObject);
+        }
+
+        if (active != null && active.bodyRendererHidden)
+        {
+            MeshRenderer cloneRenderer = GetComponent<MeshRenderer>();
+            if (cloneRenderer != null)
+            {
+                cloneRenderer.enabled = true;
+            }
+        }
+    }
+
+    Transform CreateDesktopHoldPoint()
+    {
+        Vector3 cameraLocalPosition = active != null
+            ? active.authoredCameraLocalPosition
+            : Vector3.zero;
+        Transform point = new GameObject("Extinguisher Hold Point").transform;
+        point.SetParent(transform, false);
+        point.SetLocalPositionAndRotation(
+            cameraLocalPosition + PlayerExtinguisherController.DefaultHoldPointOffset,
+            Quaternion.identity);
+        return point;
+    }
+
+    Vector3 FindFloorLocalPosition()
+    {
+        foreach (Collider candidate in GetComponents<Collider>())
+        {
+            if (candidate is CharacterController || candidate.isTrigger || !candidate.enabled)
+            {
+                continue;
+            }
+
+            Vector3 bottom = transform.position;
+            bottom.y = candidate.bounds.min.y;
+            return transform.InverseTransformPoint(bottom);
+        }
+
+        return Vector3.zero;
+    }
+
+    void FindRightHand()
+    {
+        foreach (NearFarInteractor interactor in
+                 origin.GetComponentsInChildren<NearFarInteractor>(true))
+        {
+            if (interactor.handedness != InteractorHandedness.Right)
+            {
+                continue;
+            }
+
+            rightRayOrigin = interactor.transform;
+            rightController = interactor.transform.parent != null
+                ? interactor.transform.parent
+                : interactor.transform;
+            VRInput.RegisterRightHand(rightRayOrigin, interactor);
+            return;
+        }
+
+        Debug.LogWarning("VRPlayerRig: 右手の Near-Far Interactor が見つかりません。", origin);
+    }
+
+    void CreateHoldPoint()
+    {
+        Transform parent = origin.CameraFloorOffsetObject != null
+            ? origin.CameraFloorOffsetObject.transform
+            : origin.transform;
+
+        // コントローラーは追跡が途切れると非表示になるため、保持位置は子にせず姿勢だけを追従させる。
+        holdPoint = new GameObject("VR Extinguisher Hold Point").transform;
+        holdPoint.SetParent(parent, false);
+        UpdateHoldPoint();
+    }
+
+    void UpdateHoldPoint()
+    {
+        if (holdPoint == null || rightController == null ||
+            !rightController.gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        holdPoint.SetPositionAndRotation(
+            rightController.TransformPoint(HoldPointOffset),
+            rightController.rotation * HoldPointRotation);
+    }
+
+    void ConfigureGameplayComponents()
+    {
+        MouseLook mouseLook = GetComponentInChildren<MouseLook>(true);
+        if (mouseLook != null)
+        {
+            mouseLook.enabled = false;
+        }
+
+        // 自分の体のカプセルが視界に入らないようにする（複製側では StripFromClone で戻す）。
+        if (bodyRenderer != null && bodyRenderer.enabled)
+        {
+            bodyRenderer.enabled = false;
+            bodyRendererHidden = true;
+        }
+
+        if (movement != null && headCamera != null)
+        {
+            movement.movementOrientation = headCamera.transform;
+        }
+
+        PlayerExtinguisherController extinguisher =
+            GetComponentInChildren<PlayerExtinguisherController>(true);
+        if (extinguisher != null)
+        {
+            if (rightRayOrigin != null)
+            {
+                extinguisher.aimTransform = rightRayOrigin;
+            }
+
+            extinguisher.holdPoint = holdPoint;
+        }
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = false;
+    }
+
+    void UpdateSnapTurn()
+    {
+        // 移動できない状態（リザルト・観戦・一時停止など）や、スティックで UI を選んでいる間は向きも変えない。
+        if ((movement != null && !movement.enabled) || VRUINavigator.HasNavigableUI)
+        {
+            snapTurnLatched = false;
+            return;
+        }
+
+        float input = VRInput.RightStick.x;
+        if (snapTurnLatched)
+        {
+            if (Mathf.Abs(input) < SnapTurnReleaseThreshold)
+            {
+                snapTurnLatched = false;
+            }
+
+            return;
+        }
+
+        if (Mathf.Abs(input) < SnapTurnPressThreshold)
+        {
+            return;
+        }
+
+        snapTurnLatched = true;
+        RotateAroundHead(Mathf.Sign(input) * SnapTurnAngle);
+    }
+
+    void RotateAroundHead(float angle)
+    {
+        Vector3 pivot = headCamera != null ? headCamera.transform.position : transform.position;
+        Quaternion delta = Quaternion.AngleAxis(angle, Vector3.up);
+        Vector3 position = pivot + delta * (transform.position - pivot);
+        Quaternion rotation = delta * transform.rotation;
+
+        if (body != null)
+        {
+            body.position = position;
+            body.rotation = rotation;
+        }
+
+        transform.SetPositionAndRotation(position, rotation);
+    }
+
+    void HandleTrackingOriginUpdated(XRInputSubsystem _)
+    {
+        // Meta ボタン長押しなどでシステム側の正面がリセットされたら、プレイヤーの向きに合わせ直す。
+        recenter.Request();
+    }
+}
