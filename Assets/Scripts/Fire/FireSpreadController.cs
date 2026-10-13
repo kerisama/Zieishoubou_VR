@@ -23,6 +23,12 @@ public class FireSpreadController : MonoBehaviour
     [Header("通行禁止")]
     [Min(0f)] public float blockedMargin = 2f;
 
+    [Header("当たり判定")]
+    [Tooltip("炎の当たり判定（プレイヤーが通れない範囲。消火器の噴射や照準もここに当たる）の大きさ。" +
+             "通行禁止の範囲（半径＋blockedMargin、炎の高さ）に対する倍率で、底は床に付けたまま縮める。" +
+             "NPC が避ける範囲（NavMeshObstacle）には影響しない。")]
+    [Range(0.1f, 1f)] public float colliderScale = 0.9f;
+
     [Header("消火不能条件")]
     [Tooltip("燃焼面積がこの値以上になると消火不能になります。")]
     [Min(0.01f)] public float unextinguishableArea = 1f;
@@ -249,7 +255,7 @@ public class FireSpreadController : MonoBehaviour
         hazardVolume = new GameObject($"{gameObject.name} Hazard Volume");
         hazardVolume.layer = gameObject.layer;
 
-        hazardColliderMesh = CreateCylinderMesh(HazardCylinderSegments);
+        hazardColliderMesh = CreateCylinderMesh(HazardCylinderSegments, colliderScale);
         hazardCollider = hazardVolume.AddComponent<MeshCollider>();
         hazardCollider.sharedMesh = hazardColliderMesh;
         hazardCollider.isTrigger = false;
@@ -272,8 +278,8 @@ public class FireSpreadController : MonoBehaviour
         Vector3 center = transform.position + Vector3.up * CurrentHeight * 0.5f;
 
         hazardVolume.transform.SetPositionAndRotation(center, Quaternion.identity);
-        // The generated mesh has radius 1 and height 1. Scaling it this way
-        // produces a flat-ended cylinder that follows the fire dimensions.
+        // The generated mesh has radius 1 and height 1 (times colliderScale).
+        // Scaling it this way produces a flat-ended cylinder that follows the fire dimensions.
         hazardVolume.transform.localScale = new Vector3(
             blockedRadius,
             CurrentHeight,
@@ -283,9 +289,16 @@ public class FireSpreadController : MonoBehaviour
         SetHazardEnabled(true);
     }
 
-    static Mesh CreateCylinderMesh(int segmentCount)
+    /// <summary>
+    /// 底面の中心が (0, -0.5, 0) の円柱。scale が 1 なら半径 1・高さ 1 で、
+    /// それより小さいときは底面の高さを保ったまま半径と高さを縮める。
+    /// </summary>
+    static Mesh CreateCylinderMesh(int segmentCount, float scale)
     {
         int segments = Mathf.Max(8, segmentCount);
+        float extent = Mathf.Clamp(scale, 0.01f, 1f);
+        float bottomY = -0.5f;
+        float topY = bottomY + extent;
         int sideVertexCount = segments * 2;
         int bottomRingStart = sideVertexCount;
         int topRingStart = bottomRingStart + segments;
@@ -298,10 +311,10 @@ public class FireSpreadController : MonoBehaviour
         for (int i = 0; i < segments; i++)
         {
             float angle = Mathf.PI * 2f * i / segments;
-            float x = Mathf.Cos(angle);
-            float z = Mathf.Sin(angle);
-            Vector3 bottom = new Vector3(x, -0.5f, z);
-            Vector3 top = new Vector3(x, 0.5f, z);
+            float x = Mathf.Cos(angle) * extent;
+            float z = Mathf.Sin(angle) * extent;
+            Vector3 bottom = new Vector3(x, bottomY, z);
+            Vector3 top = new Vector3(x, topY, z);
 
             vertices[i * 2] = bottom;
             vertices[i * 2 + 1] = top;
@@ -309,8 +322,8 @@ public class FireSpreadController : MonoBehaviour
             vertices[topRingStart + i] = top;
         }
 
-        vertices[bottomCenterIndex] = new Vector3(0f, -0.5f, 0f);
-        vertices[topCenterIndex] = new Vector3(0f, 0.5f, 0f);
+        vertices[bottomCenterIndex] = new Vector3(0f, bottomY, 0f);
+        vertices[topCenterIndex] = new Vector3(0f, topY, 0f);
 
         int triangleIndex = 0;
         for (int i = 0; i < segments; i++)

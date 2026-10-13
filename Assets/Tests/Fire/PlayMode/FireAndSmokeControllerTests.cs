@@ -188,6 +188,34 @@ namespace VRTraining.Fire.Tests
         }
 
         [UnityTest]
+        public IEnumerator FireHazardCollider_IsNinetyPercentOfBlockedVolume()
+        {
+            GameObject fireObject = CreateInactiveFire("Scaled Fire");
+            FireSpreadController spread = fireObject.AddComponent<FireSpreadController>();
+            spread.initialRadius = 1f;
+            spread.initialHeight = 2f;
+            spread.radiusGrowthPerStep = 0f;
+            spread.heightGrowthPerStep = 0f;
+            spread.blockedMargin = 0f;
+            spread.unextinguishableArea = 100f;
+            spread.enabled = false;
+
+            fireObject.SetActive(true);
+            Physics.SyncTransforms();
+            yield return null;
+
+            // 半径 1m・高さ 2m の通行禁止範囲に対して、当たり判定は半径 0.9m・高さ 1.8m（底は床のまま）。
+            Assert.That(spread.colliderScale, Is.EqualTo(0.9f));
+            Assert.That(Physics.Raycast(new Vector3(0.85f, 3f, 0f), Vector3.down, 4f), Is.True);
+            Assert.That(Physics.Raycast(new Vector3(0.95f, 3f, 0f), Vector3.down, 4f), Is.False);
+            Assert.That(Physics.Raycast(new Vector3(-2f, 1.75f, 0f), Vector3.right, 4f), Is.True);
+            Assert.That(Physics.Raycast(new Vector3(-2f, 1.85f, 0f), Vector3.right, 4f), Is.False);
+            Assert.That(Physics.Raycast(new Vector3(-2f, 0.05f, 0f), Vector3.right, 4f), Is.True);
+
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
         public IEnumerator FireInCameraView_WithNoObstacle_IsVisible()
         {
             Camera camera = CreateCamera();

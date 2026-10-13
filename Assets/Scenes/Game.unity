@@ -4702,7 +4702,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3148089120350577145, guid: 21b7c1db707cd124aa59614c07120ce0, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -11250,6 +11250,8 @@ MonoBehaviour:
   controller: {fileID: 1920180329}
   body: {fileID: 0}
   speed: 12
+  vrSpeed: 2.5
+  movementOrientation: {fileID: 0}
 --- !u!114 &1920180336
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -11288,6 +11290,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   aimCamera: {fileID: 330585545}
+  aimTransform: {fileID: 0}
   holdPoint: {fileID: 0}
   extinguisherNameKeyword: fire_extinguisher
   pickupRange: 3
