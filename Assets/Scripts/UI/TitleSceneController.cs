@@ -269,13 +269,15 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
-        // VR の視点回転（右スティックで向きを変えるときの動き方）の設定。終了の上に置く。
+        // VR の視点回転（右スティックで向きを変えるときの動き方）の設定。終了の上に置き、
+        // VR で起動しているときだけ表示する（Update で切り替える）。
         vrTurnStyleButton = CloneButton(
             quitButton,
             quitButton.transform.parent,
             "VRTurnStyle",
             GetVRTurnStyleLabel());
         vrTurnStyleButton.transform.SetSiblingIndex(quitButton.transform.GetSiblingIndex());
+        vrTurnStyleButton.gameObject.SetActive(VRRuntime.UseVRControls);
 
         // TitlePanel内のColumnが非アクティブで保存されていても表示できるようにする。
         titleStartButton.transform.parent.gameObject.SetActive(true);
@@ -363,6 +365,16 @@ public sealed class TitleSceneController : MonoBehaviour
         SetButtonAction(roleSelectReturnButton, ReturnFromRoleSelect);
         SetButtonAction(returnButton, ReturnToRoleSelect);
         SetButtonAction(roleStartButton, StartTraining);
+    }
+
+    void Update()
+    {
+        // VR の視点回転の設定は VR で起動しているときだけ出す。XR は起動から少し遅れて動き出すので毎フレーム確かめる。
+        bool showVRSettings = VRRuntime.UseVRControls;
+        if (vrTurnStyleButton != null && vrTurnStyleButton.gameObject.activeSelf != showVRSettings)
+        {
+            vrTurnStyleButton.gameObject.SetActive(showVRSettings);
+        }
     }
 
     void OnDestroy()
