@@ -173,6 +173,17 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     bool playerFollowCommandActive;
     bool isWaitingInPlace;
 
+    // プレイヤーの移動指示（MoveInDirection）: 示された方向へ進む距離と、許容する遠回り（経路長 ÷ 直線距離）
+    const float PlayerCommandMaxDistance = 20f;
+    const float PlayerCommandMinDistance = 2f;
+    const float PlayerCommandMaxDetourRatio = 1.5f;
+
+    // プレイヤーへの追従（FollowTarget）: 進む向きとみなす移動量と、プレイヤーとの間に必ず空ける距離
+    const float PlayerFollowHeadingStep = 0.2f;
+    const float PlayerFollowPersonalSpace = 1.4f;
+    Vector3 playerFollowHeading = Vector3.forward;
+    Vector3 playerFollowLastLeaderPosition;
+
     // ---- IScheduledAgent ----
     public bool IsActive() => isActiveAndEnabled && !(deathState?.IsDead ?? false);
 
@@ -994,31 +1005,39 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
             }
         }
 
+        if (playerFollowCommandActive)
+        {
+            if (TryGetPlayerFollowPoint(out Vector3 followPoint))
+            {
+                agent.SetDestination(followPoint);
+                agent.isStopped = false;
+                hasActiveDestination = false;
+            }
+            else if (agent.hasPath)
+            {
+                // 間を空けて立てる場所がないときはその場で待つ（プレイヤーの位置へは向かわない）。
+                agent.ResetPath();
+            }
+
+            return;
+        }
+
         Vector3 fwd = leader.forward;
         if (fwd.sqrMagnitude < 0.01f) fwd = (leader.position - transform.position).normalized;
 
         float backDistance = followBackDistance;
         float sideDistance = followSideOffset * sideSign;
 
-        if ((isFollowingEmployee || playerFollowCommandActive) && assignedFollowSlot >= 0)
+        if (isFollowingEmployee && assignedFollowSlot >= 0)
         {
-            int row = assignedFollowSlot / 2;
-            int column = assignedFollowSlot % 2 == 0 ? -1 : 1;
-            backDistance = 1.8f + row * 1.3f;
-            sideDistance = column * Mathf.Max(followSideOffset, 0.9f);
+            GetFollowSlotOffset(assignedFollowSlot, out backDistance, out sideDistance);
         }
 
         Vector3 target = leader.position
                         - fwd.normalized * backDistance
                         + Vector3.Cross(Vector3.up, fwd).normalized * sideDistance;
 
-        bool foundFollowPoint = NavMesh.SamplePosition(target, out NavMeshHit hit, 2.5f, areaMask);
-        if (!foundFollowPoint && playerFollowCommandActive)
-        {
-            foundFollowPoint = NavMesh.SamplePosition(leader.position, out hit, 5f, areaMask);
-        }
-
-        if (foundFollowPoint)
+        if (NavMesh.SamplePosition(target, out NavMeshHit hit, 2.5f, areaMask))
         {
             agent.SetDestination(hit.position);
             agent.isStopped = false;
@@ -1043,6 +1062,82 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
                 }
             }
         }
+    }
+
+    /// <summary>グループで付いて行くときの列の位置（2 人ずつ横に並び、後ろへ列を作る）。</summary>
+    void GetFollowSlotOffset(int slot, out float backDistance, out float sideDistance)
+    {
+        int row = slot / 2;
+        int column = slot % 2 == 0 ? -1 : 1;
+        backDistance = 1.8f + row * 1.3f;
+        sideDistance = column * Mathf.Max(followSideOffset, 0.9f);
+    }
+
+    /// <summary>
+    /// プレイヤーについて行くときの目的地。プレイヤーが進んでいる向きの後ろ（割り当てられた列）に付く。
+    /// プレイヤーより前にいる客は、回り込むとぶつかるので今いる側のまま同じだけ距離を保つ。
+    /// どちらもプレイヤーとの間を PlayerFollowPersonalSpace 以上空け、押さないようにする。
+    /// </summary>
+    /// <remarks>
+    /// プレイヤーの向き（transform.forward）は使わない。VR では体の向きと歩く向きが一致せず、
+    /// 「後ろ」がプレイヤーの進む先になって客が正面からぶつかってくるため。
+    /// </remarks>
+    bool TryGetPlayerFollowPoint(out Vector3 point)
+    {
+        Vector3 leaderPosition = leader.position;
+        Vector3 moved = Vector3.ProjectOnPlane(leaderPosition - playerFollowLastLeaderPosition, Vector3.up);
+        if (moved.magnitude >= PlayerFollowHeadingStep)
+        {
+            playerFollowHeading = moved.normalized;
+            playerFollowLastLeaderPosition = leaderPosition;
+        }
+
+        GetFollowSlotOffset(Mathf.Max(assignedFollowSlot, 0), out float backDistance, out float sideDistance);
+        float keepDistance = Mathf.Max(
+            new Vector2(backDistance, sideDistance).magnitude, PlayerFollowPersonalSpace);
+        Vector3 toCustomer = Vector3.ProjectOnPlane(transform.position - leaderPosition, Vector3.up);
+        Vector3 ownSide = toCustomer.sqrMagnitude > 0.01f
+            ? leaderPosition + toCustomer.normalized * keepDistance
+            : leaderPosition - playerFollowHeading * keepDistance;
+
+        Vector3 behind = leaderPosition
+                         - playerFollowHeading * backDistance
+                         + Vector3.Cross(Vector3.up, playerFollowHeading) * sideDistance;
+        bool isAhead = Vector3.Dot(toCustomer, playerFollowHeading) > 0f;
+
+        // 後ろの列に棚などで立てないときも、回り込まずに今いる側で待つ。
+        return TrySamplePlayerFollowPoint(isAhead ? ownSide : behind, leaderPosition, out point) ||
+               (!isAhead && TrySamplePlayerFollowPoint(ownSide, leaderPosition, out point));
+    }
+
+    bool TrySamplePlayerFollowPoint(Vector3 candidate, Vector3 leaderPosition, out Vector3 point)
+    {
+        point = Vector3.zero;
+        if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit, 2.5f, areaMask) ||
+            Vector3.ProjectOnPlane(hit.position - leaderPosition, Vector3.up).magnitude <
+            PlayerFollowPersonalSpace)
+        {
+            return false;
+        }
+
+        point = hit.position;
+        return true;
+    }
+
+    /// <summary>
+    /// 追従を始めた時点では、客から見てプレイヤーのいる向きを進む向きとみなす。
+    /// こうすると客はいま立っている側の後ろに付き、プレイヤーの前を横切らない。
+    /// </summary>
+    void ResetPlayerFollowHeading()
+    {
+        Vector3 toLeader = Vector3.ProjectOnPlane(leader.position - transform.position, Vector3.up);
+        if (toLeader.sqrMagnitude < 0.01f)
+        {
+            toLeader = Vector3.ProjectOnPlane(leader.forward, Vector3.up);
+        }
+
+        playerFollowHeading = toLeader.sqrMagnitude > 0.0001f ? toLeader.normalized : Vector3.forward;
+        playerFollowLastLeaderPosition = leader.position;
     }
 
     // ====== 最短 Goal へ ======
@@ -1152,6 +1247,13 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
         else if (knowledgeMode == KnowledgeMode.NoneKnownFollow)
         {
+            // プレイヤーについて行く客は、プレイヤーが止まれば後ろで立ち止まるのが正常なので、
+            // 動かないからといって別のリーダーを探さない。
+            if (playerFollowCommandActive)
+            {
+                return;
+            }
+
             if (firstDetectedEmployee != null && firstDetectedEmployee.gameObject.activeInHierarchy)
             {
                 float d = Vector3.Distance(transform.position, firstDetectedEmployee.position);
@@ -1533,24 +1635,9 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         leader = null;
         leaderAgent = null;
 
-        Vector3 normalizedDirection = direction.normalized;
-        for (float distance = 20f; distance >= 2f; distance -= 2f)
+        if (TryFindCommandDestination(direction.normalized, out Vector3 destination))
         {
-            Vector3 destination = transform.position + normalizedDirection * distance;
-            if (!NavMesh.SamplePosition(destination, out NavMeshHit hit,
-                goalSampleMaxDistance, areaMask))
-            {
-                continue;
-            }
-
-            NavMeshPath commandPath = new NavMeshPath();
-            if (!agent.CalculatePath(hit.position, commandPath) ||
-                commandPath.status == NavMeshPathStatus.PathInvalid)
-            {
-                continue;
-            }
-
-            playerMoveCommandActive = agent.SetDestination(hit.position);
+            playerMoveCommandActive = agent.SetDestination(destination);
             if (playerMoveCommandActive)
             {
                 return true;
@@ -1559,6 +1646,53 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
 
         playerMoveCommandActive = false;
         ResumeAutonomousMovement();
+        return false;
+    }
+
+    /// <summary>
+    /// プレイヤーに示された方向へ進むための目的地を探す。
+    /// まず NavMesh 上を棚や壁に当たるまでまっすぐ進んだ地点を使い、すぐ塞がれているときだけ、
+    /// その方向の先にある地点のうち遠回りにならずに行ける所を選ぶ。
+    /// （経路の形を問わず先の地点へ向かわせると、棚を大きく回り込んで示した方向と逆へ歩き出すことがある）
+    /// </summary>
+    bool TryFindCommandDestination(Vector3 direction, out Vector3 destination)
+    {
+        Vector3 start = agent.nextPosition;
+        destination = start + direction * PlayerCommandMaxDistance;
+        if (NavMesh.Raycast(start, destination, out NavMeshHit blocked, areaMask))
+        {
+            destination = blocked.position;
+        }
+
+        if (Vector3.Distance(start, destination) >= PlayerCommandMinDistance)
+        {
+            return true;
+        }
+
+        for (float distance = PlayerCommandMaxDistance; distance >= PlayerCommandMinDistance; distance -= 2f)
+        {
+            if (!NavMesh.SamplePosition(start + direction * distance, out NavMeshHit hit,
+                goalSampleMaxDistance, areaMask))
+            {
+                continue;
+            }
+
+            if (!agent.CalculatePath(hit.position, workPath) ||
+                workPath.status != NavMeshPathStatus.PathComplete)
+            {
+                continue;
+            }
+
+            float straightDistance = Vector3.Distance(start, hit.position);
+            if (PathLength(workPath) > straightDistance * PlayerCommandMaxDetourRatio + 1f)
+            {
+                continue;
+            }
+
+            destination = hit.position;
+            return true;
+        }
+
         return false;
     }
 
@@ -1571,6 +1705,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         playerFollowCommandActive = leader == target;
         if (playerFollowCommandActive)
         {
+            ResetPlayerFollowHeading();
             agent.isStopped = false;
             FollowLeaderTick();
         }

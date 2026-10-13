@@ -13,8 +13,9 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 /// <remarks>
 /// 割り当て: UI はスティックで項目を選ぶか右手のレイで指し、A（レイ使用時はトリガーも可）で決定 /
 /// 右トリガー=消火器操作・ドア / 右グリップ=消火器を置く /
-/// A=客へ指示 / B=客を誘導 / X=通報（キーパッド） / Y=電話機を使う /
-/// 左スティック=移動 / 右スティック左右=スナップターン
+/// A=客へ指示（右手で示した方向へ向かわせる） / B=客を誘導 / X=通報（キーパッド） / Y=電話機を使う /
+/// 左スティック=移動 / 右スティック左右=スナップターン /
+/// 観戦中のみ: 右スティック上下=上昇・下降 / 左グリップ（握っている間）=加速
 /// </remarks>
 [DefaultExecutionOrder(-9900)]
 [DisallowMultipleComponent]
@@ -28,6 +29,7 @@ public sealed class VRInput : MonoBehaviour
 
     InputAction rightTrigger;
     InputAction rightGrip;
+    InputAction leftGrip;
     InputAction buttonA;
     InputAction buttonB;
     InputAction buttonX;
@@ -47,6 +49,7 @@ public sealed class VRInput : MonoBehaviour
     public static bool TriggerHeld => IsActive && instance.rightTrigger.IsPressed();
     public static bool GripPressedThisFrame =>
         IsActive && instance.rightGrip.WasPressedThisFrame();
+    public static bool LeftGripHeld => IsActive && instance.leftGrip.IsPressed();
     public static bool APressedThisFrame => IsActive && instance.buttonA.WasPressedThisFrame();
     public static bool BPressedThisFrame => IsActive && instance.buttonB.WasPressedThisFrame();
     public static bool XPressedThisFrame => IsActive && instance.buttonX.WasPressedThisFrame();
@@ -95,6 +98,7 @@ public sealed class VRInput : MonoBehaviour
         instance = this;
         rightTrigger = CreateButton("VR Right Trigger", RightTriggerButtonBinding);
         rightGrip = CreateButton("VR Right Grip", "<XRController>{RightHand}/{GripButton}");
+        leftGrip = CreateButton("VR Left Grip", "<XRController>{LeftHand}/{GripButton}");
         buttonA = CreateButton("VR A", RightPrimaryButtonBinding);
         buttonB = CreateButton("VR B", "<XRController>{RightHand}/{SecondaryButton}");
         buttonX = CreateButton("VR X", "<XRController>{LeftHand}/{PrimaryButton}");
@@ -192,7 +196,7 @@ public sealed class VRInput : MonoBehaviour
     {
         return new[]
         {
-            rightTrigger, rightGrip, buttonA, buttonB, buttonX, buttonY, leftStick, rightStick
+            rightTrigger, rightGrip, leftGrip, buttonA, buttonB, buttonX, buttonY, leftStick, rightStick
         };
     }
 

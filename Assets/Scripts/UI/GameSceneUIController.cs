@@ -1106,7 +1106,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         bool customerFireWarningGiven =
             trainingTracker != null && trainingTracker.HasWarnedCustomers;
         string toDo = spectating
-            ? BuildSpectatorToDoText()
+            ? BuildSpectatorToDoText(spectatorCamera != null && spectatorCamera.UsesSourceCamera)
             : BuildToDoText(
                 TitleSceneController.SelectedRole,
                 activeFireCount,
@@ -1129,8 +1129,18 @@ public sealed class GameSceneUIController : MonoBehaviour
             TrainingCommunicationState.OutcomeUnavailableExits);
     }
 
-    static string BuildSpectatorToDoText()
+    /// <param name="vrControls">観戦カメラが XR リグ（コントローラー操作）なら true。</param>
+    static string BuildSpectatorToDoText(bool vrControls)
     {
+        if (vrControls)
+        {
+            return "観戦モード\n" +
+                   "・避難が完了しました。残りの参加者の訓練を見学できます。\n" +
+                   "・左スティック：移動（壁をすり抜けて移動できます）\n" +
+                   "・右スティック左右：向きを変える／上下：上昇・下降\n" +
+                   "・左グリップを握っている間：加速";
+        }
+
         return "観戦モード\n" +
                "・避難が完了しました。残りの参加者の訓練を見学できます。\n" +
                "・WASD：移動／マウス：視点／Space・E：上昇／左Ctrl・Q：下降\n" +

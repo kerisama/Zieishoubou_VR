@@ -78,18 +78,9 @@ public class PlayerCustomerCommand : MonoBehaviour
 
     void SendCustomerCommand()
     {
-        if (aimCamera == null)
+        if (!TryGetCommandDirection(out Vector3 indicatorStart, out Vector3 aimDirection))
         {
             return;
-        }
-
-        Vector3 aimDirection = aimCamera.transform.forward;
-        aimDirection.y = 0f;
-
-        if (aimDirection.sqrMagnitude <= 0.001f)
-        {
-            aimDirection = transform.forward;
-            aimDirection.y = 0f;
         }
 
         int nearbyCustomers = CountNearbyCustomers();
@@ -108,7 +99,38 @@ public class PlayerCustomerCommand : MonoBehaviour
             affectedCustomers,
             aimDirection);
         LogReporterFireWarning(nearbyCustomers);
-        ShowCommandIndicator(aimDirection);
+        ShowCommandIndicator(indicatorStart, aimDirection);
+    }
+
+    /// <summary>
+    /// 客を向かわせる方向。VR では右手で示した方向（右肩から右手へ。指示線は右手から出す）、
+    /// デスクトップや右手を追跡できないときは視線の方向。
+    /// </summary>
+    bool TryGetCommandDirection(out Vector3 indicatorStart, out Vector3 aimDirection)
+    {
+        VRPlayerRig rig = VRInput.IsActive ? GetComponent<VRPlayerRig>() : null;
+        if (rig != null && rig.TryGetRightHandPointing(out indicatorStart, out aimDirection))
+        {
+            return true;
+        }
+
+        indicatorStart = transform.position + Vector3.up * 0.2f;
+        aimDirection = Vector3.zero;
+        if (aimCamera == null)
+        {
+            return false;
+        }
+
+        aimDirection = aimCamera.transform.forward;
+        aimDirection.y = 0f;
+
+        if (aimDirection.sqrMagnitude <= 0.001f)
+        {
+            aimDirection = transform.forward;
+            aimDirection.y = 0f;
+        }
+
+        return true;
     }
 
     int SendCommandToNearbyCustomers(Vector3 aimDirection)
@@ -292,14 +314,13 @@ public class PlayerCustomerCommand : MonoBehaviour
         commandIndicatorEndTime = Time.time + commandIndicatorDuration;
     }
 
-    void ShowCommandIndicator(Vector3 aimDirection)
+    void ShowCommandIndicator(Vector3 start, Vector3 aimDirection)
     {
         if (commandIndicator == null)
         {
             CreateCommandIndicator();
         }
 
-        Vector3 start = transform.position + Vector3.up * 0.2f;
         Vector3 end = start + aimDirection.normalized * commandIndicatorLength;
 
         commandIndicator.startColor = commandDirectionColor;

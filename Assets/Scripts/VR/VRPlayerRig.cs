@@ -9,8 +9,15 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 /// 頭の位置合わせ、スナップターン、右手レイと消火器の保持位置の受け渡しを行う。
 /// </summary>
 /// <remarks>
+/// <para>
+/// プレイヤーはカプセルを細くするため不均一に拡大縮小されている（シーンでは 0.5, 1, 0.5）。
+/// リグをそのまま子にすると頭や手の動きまで横方向に半分に縮み、コントローラーの見た目も歪むので、
+/// 拡大率を打ち消す親（XR Rig Anchor）を挟んで実寸で追従させる。
+/// </para>
+/// <para>
 /// プレイヤーはリモート表示やシナリオ配置のために複製されることがある。
 /// 複製側ではこのコンポーネントが XR リグを取り除いてから自分自身も削除する。
+/// </para>
 /// </remarks>
 [DefaultExecutionOrder(-9000)]
 [DisallowMultipleComponent]
@@ -19,6 +26,11 @@ public sealed class VRPlayerRig : MonoBehaviour
     const float SnapTurnAngle = 45f;
     const float SnapTurnPressThreshold = 0.75f;
     const float SnapTurnReleaseThreshold = 0.35f;
+    const string RigAnchorName = "XR Rig Anchor";
+    // 腕で方向を示すときの右肩の位置（頭の中心から右へ）。
+    const float ShoulderOffset = 0.18f;
+    // 右肩から右手までの水平距離がこれより短いときは、腕を伸ばしていないとみなす。
+    const float MinArmExtension = 0.2f;
     static readonly Vector3 HoldPointOffset = new Vector3(0f, -0.04f, 0.08f);
     static readonly Quaternion HoldPointRotation = Quaternion.Euler(10f, 0f, 0f);
     // 消火器は底面が原点なので、そのままでは手の上に乗って見える。高さの 30% ぶん下げて持たせる。
@@ -28,6 +40,7 @@ public sealed class VRPlayerRig : MonoBehaviour
 
     readonly VRRigUtility.RecenterRequest recenter = new VRRigUtility.RecenterRequest();
 
+    Transform rigAnchor;
     XROrigin origin;
     Camera headCamera;
     Rigidbody body;
@@ -35,7 +48,6 @@ public sealed class VRPlayerRig : MonoBehaviour
     MeshRenderer bodyRenderer;
     bool bodyRendererHidden;
     Vector3 authoredCameraLocalPosition;
-    Vector3 originLocalPosition;
     Transform leftController;
     Transform rightController;
     Transform rightRayOrigin;
@@ -78,14 +90,13 @@ public sealed class VRPlayerRig : MonoBehaviour
             authoredCameraLocalPosition = headCamera.transform.localPosition;
         }
 
-        originLocalPosition = FindFloorLocalPosition();
-        origin = VRRigUtility.CreateRig(transform, headCamera);
+        rigAnchor = CreateRigAnchor();
+        origin = VRRigUtility.CreateRig(rigAnchor, headCamera);
         if (origin == null)
         {
             return;
         }
 
-        origin.transform.localPosition = originLocalPosition;
         FindHands();
         CreateHoldPoint();
         ConfigureGameplayComponents();
@@ -158,9 +169,48 @@ public sealed class VRPlayerRig : MonoBehaviour
         }
 
         detached = false;
-        origin.transform.SetParent(transform, false);
-        origin.transform.SetLocalPositionAndRotation(originLocalPosition, Quaternion.identity);
+        origin.transform.SetParent(rigAnchor, false);
+        origin.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         recenter.Request();
+    }
+
+    /// <summary>
+    /// 右手で示した水平方向。右肩から右手へ向かう向き（腕を伸ばした方向）を返す。
+    /// 腕を伸ばしていない（右手が肩の近くにある）ときは、コントローラーの指す向きを使う。
+    /// </summary>
+    /// <param name="handPosition">右手（コントローラー）の位置。</param>
+    /// <returns>右手が追跡できていないなどで方向を決められないときは false。</returns>
+    public bool TryGetRightHandPointing(out Vector3 handPosition, out Vector3 direction)
+    {
+        handPosition = Vector3.zero;
+        direction = Vector3.zero;
+        if (origin == null || headCamera == null || rightController == null ||
+            !rightController.gameObject.activeInHierarchy)
+        {
+            return false;
+        }
+
+        Transform head = headCamera.transform;
+        Vector3 headRight = Vector3.ProjectOnPlane(head.right, Vector3.up);
+        Vector3 shoulder = head.position + headRight.normalized * ShoulderOffset;
+        handPosition = rightController.position;
+
+        Vector3 arm = Vector3.ProjectOnPlane(handPosition - shoulder, Vector3.up);
+        if (arm.magnitude >= MinArmExtension)
+        {
+            direction = arm.normalized;
+            return true;
+        }
+
+        Transform pointer = rightRayOrigin != null ? rightRayOrigin : rightController;
+        Vector3 pointing = Vector3.ProjectOnPlane(pointer.forward, Vector3.up);
+        if (pointing.sqrMagnitude < 0.01f)
+        {
+            return false;
+        }
+
+        direction = pointing.normalized;
+        return true;
     }
 
     bool IsAuthoritativePlayer()
@@ -184,8 +234,13 @@ public sealed class VRPlayerRig : MonoBehaviour
                 cloneExtinguisher.holdPoint = CreateDesktopHoldPoint();
             }
 
-            cloneOrigin.gameObject.SetActive(false);
-            DestroyImmediate(cloneOrigin.gameObject);
+            // 拡大率を打ち消す親（XR Rig Anchor）ごと取り除く。
+            Transform rigParent = cloneOrigin.transform.parent;
+            GameObject rigRoot = rigParent != null && rigParent != transform && rigParent.name == RigAnchorName
+                ? rigParent.gameObject
+                : cloneOrigin.gameObject;
+            rigRoot.SetActive(false);
+            DestroyImmediate(rigRoot);
         }
 
         if (active != null && active.bodyRendererHidden)
@@ -209,6 +264,23 @@ public sealed class VRPlayerRig : MonoBehaviour
             cameraLocalPosition + PlayerExtinguisherController.DefaultHoldPointOffset,
             Quaternion.identity);
         return point;
+    }
+
+    /// <summary>
+    /// プレイヤーの足元に、プレイヤーの拡大率を打ち消す親を作る（ここから下は実寸になる）。
+    /// プレイヤーは Y 軸まわりにしか回らないので、軸ごとの逆数で打ち消せる。
+    /// </summary>
+    Transform CreateRigAnchor()
+    {
+        Vector3 scale = transform.lossyScale;
+        Transform anchor = new GameObject(RigAnchorName).transform;
+        anchor.SetParent(transform, false);
+        anchor.localPosition = FindFloorLocalPosition();
+        anchor.localScale = new Vector3(
+            1f / Mathf.Max(Mathf.Abs(scale.x), 0.0001f),
+            1f / Mathf.Max(Mathf.Abs(scale.y), 0.0001f),
+            1f / Mathf.Max(Mathf.Abs(scale.z), 0.0001f));
+        return anchor;
     }
 
     Vector3 FindFloorLocalPosition()

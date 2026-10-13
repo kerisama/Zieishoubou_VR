@@ -16,6 +16,8 @@ public sealed class SpectatorCameraController : MonoBehaviour
     [SerializeField, Min(1f)] float boostMultiplier = 3f;
     [SerializeField, Min(1f)] float mouseSensitivity = 100f;
     [SerializeField, Min(0.1f)] float vrMoveSpeed = 3f;
+    // VR では速すぎると酔いやすいので、デスクトップ（3 倍）より控えめにする。
+    [SerializeField, Min(1f)] float vrBoostMultiplier = 2f;
     [SerializeField, Min(1f)] float vrSnapTurnAngle = 45f;
 
     float pitch;
@@ -129,7 +131,8 @@ public sealed class SpectatorCameraController : MonoBehaviour
     }
 
     /// <summary>
-    /// VR 観戦: 左スティックで頭の向きへ水平移動、右スティック上下で昇降、左右でスナップターン。
+    /// VR 観戦: 左スティックで頭の向きへ水平移動、右スティック上下で昇降、左右でスナップターン、
+    /// 左グリップを握っている間は加速。
     /// </summary>
     void UpdateXRFlight(float deltaTime)
     {
@@ -148,6 +151,11 @@ public sealed class SpectatorCameraController : MonoBehaviour
         if (Mathf.Abs(turnInput.y) > Mathf.Abs(turnInput.x))
         {
             move += Vector3.up * (turnInput.y * verticalSpeed * 0.5f);
+        }
+
+        if (VRInput.LeftGripHeld)
+        {
+            move *= vrBoostMultiplier;
         }
 
         xrRig.Origin.transform.position += move * deltaTime;
