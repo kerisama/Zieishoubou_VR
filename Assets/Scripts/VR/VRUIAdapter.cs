@@ -10,7 +10,8 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 /// コントローラーのレイから操作できるようにする。デスクトップ動作時は何もしない。
 /// </summary>
 /// <remarks>
-/// 訓練中の HUD（状況・経過時間）は VRHud が別の小さなパネルに、やること（ToDo）は VRLeftHandToDo が左手に表示する。
+/// 訓練中の HUD（状況・やること・経過時間）は VRLeftHandHud が左手に、下見モードの HUD などは VRHud が
+/// 視野内の小さなパネルに表示する。
 /// </remarks>
 [DisallowMultipleComponent]
 public sealed class VRUIAdapter : MonoBehaviour
@@ -77,9 +78,9 @@ public sealed class VRUIAdapter : MonoBehaviour
 
         foreach (Canvas canvas in FindObjectsByType<Canvas>(FindObjectsInactive.Include))
         {
-            // VRHud や左手の ToDo など、この常駐オブジェクトが作った VR 専用の UI は対象外。
+            // VRHud や左手の HUD など、この常駐オブジェクトが作った VR 専用の UI は対象外。
             if (canvas == null || adaptedCanvases.Contains(canvas) || !IsRootCanvas(canvas) ||
-                canvas.transform.IsChildOf(transform) || VRLeftHandToDo.IsHandPanel(canvas))
+                canvas.transform.IsChildOf(transform) || VRLeftHandHud.IsHandPanel(canvas))
             {
                 continue;
             }

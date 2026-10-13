@@ -1,4 +1,5 @@
 using System.Collections;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.SceneManagement;
@@ -15,6 +16,9 @@ public sealed class KeypadController : MonoBehaviour
 {
     const string GameSceneName = "Game";
     const string EmergencyNumber = "119";
+    // 通報のやり取りの配置（画面中央からの距離、px）。
+    const float SubtitleGapFromCenter = 20f;
+    const float EmergencyTypeButtonsY = -280f;
 
     [SerializeField] float subtitleDuration = 2.5f;
     [SerializeField] float subtitleInterval = 0.4f;
@@ -184,8 +188,48 @@ public sealed class KeypadController : MonoBehaviour
         fireButton.onClick.AddListener(SelectFire);
         ambulanceButton.onClick.AddListener(SelectAmbulance);
 
+        ConfigureDialogueLayout();
         dialogueRoot.SetActive(false);
         return true;
+    }
+
+    /// <summary>
+    /// 通報のやり取りを画面（VR では目の前のパネル）の中央に出す。シーンでは字幕が左揃えで、
+    /// 消防署の言葉も中央から上に離れているため、短い言葉ほど左上に寄って見えていた。
+    /// 消防署の言葉は中央のすぐ上、自分の言葉は中央のすぐ下に、どちらも中央揃えで並べる。
+    /// </summary>
+    void ConfigureDialogueLayout()
+    {
+        PlaceSubtitleAtCenter(firefighterSubtitle, true);
+        PlaceSubtitleAtCenter(callerSubtitle, false);
+
+        if (emergencyTypeButtons.transform is RectTransform buttons)
+        {
+            buttons.anchorMin = new Vector2(0.5f, 0.5f);
+            buttons.anchorMax = new Vector2(0.5f, 0.5f);
+            buttons.anchoredPosition = new Vector2(0f, EmergencyTypeButtonsY);
+        }
+    }
+
+    static void PlaceSubtitleAtCenter(Component subtitle, bool aboveCenter)
+    {
+        if (subtitle.transform is RectTransform rect)
+        {
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0.5f, aboveCenter ? 0f : 1f);
+            rect.anchoredPosition = new Vector2(0f, aboveCenter ? SubtitleGapFromCenter : -SubtitleGapFromCenter);
+        }
+
+        // 複数行になったときも中央から離れる向きへ伸びるよう、上の字幕は下揃え、下の字幕は上揃えにする。
+        if (subtitle is TMP_Text tmpText)
+        {
+            tmpText.alignment = aboveCenter ? TextAlignmentOptions.Bottom : TextAlignmentOptions.Top;
+        }
+        else if (subtitle is Text legacyText)
+        {
+            legacyText.alignment = aboveCenter ? TextAnchor.LowerCenter : TextAnchor.UpperCenter;
+        }
     }
 
     void Update()
@@ -470,7 +514,7 @@ public sealed class KeypadController : MonoBehaviour
 
         yield return ShowExchange(
             "場所を教えてください",
-            "□□区△△町〇〇丁目〇番〇〇号　〇〇ビルです");
+            "□□区△△町○○丁目○番○○号　○○ビルです");
 
         string burningObject = Random.value < 0.5f
             ? "段ボールが燃えています"
@@ -481,7 +525,7 @@ public sealed class KeypadController : MonoBehaviour
 
         yield return ShowExchange(
             "今お使いの電話番号と、あなたのお名前を教えてください",
-            "電話番号は000-0000-0000です。名前は〇〇です。");
+            "電話番号は000-0000-0000です。名前は○○です。");
 
         SetSubtitle(callerSubtitle, string.Empty);
         SetSubtitle(firefighterSubtitle,

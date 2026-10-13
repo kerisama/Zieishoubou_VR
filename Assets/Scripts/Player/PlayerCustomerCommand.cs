@@ -15,7 +15,8 @@ public class PlayerCustomerCommand : MonoBehaviour
             string location = TrainingCommunicationState.ReporterFireLocation;
             if (string.IsNullOrWhiteSpace(location) || location == "不明")
             {
-                location = "〇〇";
+                // 日本語フォントに「〇」（U+3007）が無く □ になるので、「○」（U+25CB）を使う。
+                location = "○○";
             }
             return location + ReporterFireWarningSuffix;
         }

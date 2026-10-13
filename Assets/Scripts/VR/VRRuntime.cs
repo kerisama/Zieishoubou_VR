@@ -101,7 +101,7 @@ public sealed class VRRuntime : MonoBehaviour
         host.AddComponent<VRUIAdapter>();
         host.AddComponent<VRUINavigator>();
         host.AddComponent<VRHud>();
-        host.AddComponent<VRLeftHandToDo>();
+        host.AddComponent<VRLeftHandHud>();
         host.AddComponent<VRDesktopOnlyNotice>();
     }
 

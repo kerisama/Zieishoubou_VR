@@ -1081,7 +1081,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         else if (unextinguishableCount > 0)
         {
             situationText.text =
-                $"火災状況：延焼中（残り{activeFireCount}箇所／消火不能{unextinguishableCount}箇所）";
+                $"火災状況：延焼中（残り{activeFireCount}箇所、消火不能{unextinguishableCount}箇所）";
         }
         else
         {
@@ -1137,13 +1137,13 @@ public sealed class GameSceneUIController : MonoBehaviour
             return "観戦モード\n" +
                    "・避難が完了しました。残りの参加者の訓練を見学できます。\n" +
                    "・左スティック：移動（壁をすり抜けて移動できます）\n" +
-                   "・右スティック左右：向きを変える／上下：上昇・下降\n" +
+                   "・右スティック左右：向きを変える、上下：上昇・下降\n" +
                    "・左グリップを握っている間：加速";
         }
 
         return "観戦モード\n" +
                "・避難が完了しました。残りの参加者の訓練を見学できます。\n" +
-               "・WASD：移動／マウス：視点／Space・E：上昇／左Ctrl・Q：下降\n" +
+               "・WASD：移動、マウス：視点、Space・E：上昇、左Ctrl・Q：下降\n" +
                "・左Shift：加速（壁をすり抜けて移動できます）";
     }
 

@@ -5,10 +5,10 @@ using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
 /// <summary>
-/// XR 動作中、訓練中の HUD（状況・やること・経過時間など）を、視野の内側に浮かぶ小さなパネルへ
+/// XR 動作中、訓練中や下見モードの HUD（状況・やること・経過時間など）を、視野の内側に浮かぶ小さなパネルへ
 /// 大きめの文字で表示する。元の HUD は画面の左上隅に小さく並ぶレイアウトのため、VR では
 /// 視野の端（レンズでぼやける位置）になってしまう。元の HUD は VR 中だけ透明にし、文字は毎フレーム写す。
-/// やること（ToDo）は VRLeftHandToDo が左手に表示している間は出さない（左手の追跡が途切れたときはここに出す）。
+/// 訓練中の HUD は、VRLeftHandHud が左手に表示している間は出さない（左手の追跡が途切れたときはここに出す）。
 /// キーパッドなど選んで押す UI が出ている間は、その UI に重ならないよう一時的に隠す。
 /// </summary>
 [DisallowMultipleComponent]
@@ -38,6 +38,14 @@ public sealed class VRHud : MonoBehaviour
         GameObject hudPanel = FindActiveHudPanel();
         if (!VRInput.IsActive || hudPanel == null || Camera.main == null || VRUINavigator.HasNavigableUI)
         {
+            SetVisible(false);
+            return;
+        }
+
+        // 訓練中の HUD は、VRLeftHandHud が左手に出している間はここには出さない。
+        if (hudPanel == controller.UIforPractice && VRLeftHandHud.IsShowing)
+        {
+            HideDesktopHud();
             SetVisible(false);
             return;
         }
@@ -161,15 +169,8 @@ public sealed class VRHud : MonoBehaviour
     void MirrorTexts(GameObject hudPanel)
     {
         sourceTexts.Clear();
-        bool toDoOnLeftHand = VRLeftHandToDo.IsShowing;
         foreach (TMP_Text text in hudPanel.GetComponentsInChildren<TMP_Text>())
         {
-            // 左手のパネルに出している ToDo は、ここでは重ねて表示しない。
-            if (toDoOnLeftHand && text == controller.ToDo)
-            {
-                continue;
-            }
-
             if (!string.IsNullOrWhiteSpace(text.text))
             {
                 sourceTexts.Add(text);
