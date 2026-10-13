@@ -104,7 +104,7 @@ public class PlayerCustomerCommand : MonoBehaviour
     }
 
     /// <summary>
-    /// 客を向かわせる方向。VR では右手で示した方向（右肩から右手へ。指示線は右手から出す）、
+    /// 客を向かわせる方向。VR では右手のレイが指す方向（指示線は右手から出す）、
     /// デスクトップや右手を追跡できないときは視線の方向。
     /// </summary>
     bool TryGetCommandDirection(out Vector3 indicatorStart, out Vector3 aimDirection)

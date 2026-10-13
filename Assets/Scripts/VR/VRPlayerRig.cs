@@ -27,10 +27,8 @@ public sealed class VRPlayerRig : MonoBehaviour
     const float SnapTurnPressThreshold = 0.75f;
     const float SnapTurnReleaseThreshold = 0.35f;
     const string RigAnchorName = "XR Rig Anchor";
-    // 腕で方向を示すときの右肩の位置（頭の中心から右へ）。
-    const float ShoulderOffset = 0.18f;
-    // 右肩から右手までの水平距離がこれより短いときは、腕を伸ばしていないとみなす。
-    const float MinArmExtension = 0.2f;
+    // レイの向きの水平成分がこれより小さい（真上・真下から約 6° 以内）ときは、誘導の向きを決めない。
+    const float MinHorizontalPointing = 0.1f;
     static readonly Vector3 HoldPointOffset = new Vector3(0f, -0.04f, 0.08f);
     static readonly Quaternion HoldPointRotation = Quaternion.Euler(10f, 0f, 0f);
     // 消火器は底面が原点なので、そのままでは手の上に乗って見える。高さの 30% ぶん下げて持たせる。
@@ -175,40 +173,29 @@ public sealed class VRPlayerRig : MonoBehaviour
     }
 
     /// <summary>
-    /// 右手で示した水平方向。右肩から右手へ向かう向き（腕を伸ばした方向）を返す。
-    /// 腕を伸ばしていない（右手が肩の近くにある）ときは、コントローラーの指す向きを使う。
+    /// 右手のレイが指している水平方向（ドアや電話機を指すのと同じレイ）。客を誘導する向きに使う。
     /// </summary>
-    /// <param name="handPosition">右手（コントローラー）の位置。</param>
-    /// <returns>右手が追跡できていないなどで方向を決められないときは false。</returns>
+    /// <param name="handPosition">レイの出る位置（右手）。</param>
+    /// <returns>
+    /// 右手を追跡できていないとき、またはレイがほぼ真上・真下を向いていて水平の向きが決まらないときは false。
+    /// </returns>
     public bool TryGetRightHandPointing(out Vector3 handPosition, out Vector3 direction)
     {
         handPosition = Vector3.zero;
         direction = Vector3.zero;
-        if (origin == null || headCamera == null || rightController == null ||
-            !rightController.gameObject.activeInHierarchy)
+        if (origin == null || rightController == null || !rightController.gameObject.activeInHierarchy)
         {
             return false;
-        }
-
-        Transform head = headCamera.transform;
-        Vector3 headRight = Vector3.ProjectOnPlane(head.right, Vector3.up);
-        Vector3 shoulder = head.position + headRight.normalized * ShoulderOffset;
-        handPosition = rightController.position;
-
-        Vector3 arm = Vector3.ProjectOnPlane(handPosition - shoulder, Vector3.up);
-        if (arm.magnitude >= MinArmExtension)
-        {
-            direction = arm.normalized;
-            return true;
         }
 
         Transform pointer = rightRayOrigin != null ? rightRayOrigin : rightController;
         Vector3 pointing = Vector3.ProjectOnPlane(pointer.forward, Vector3.up);
-        if (pointing.sqrMagnitude < 0.01f)
+        if (pointing.sqrMagnitude < MinHorizontalPointing * MinHorizontalPointing)
         {
             return false;
         }
 
+        handPosition = pointer.position;
         direction = pointing.normalized;
         return true;
     }
