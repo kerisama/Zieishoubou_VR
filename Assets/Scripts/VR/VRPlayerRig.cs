@@ -36,6 +36,7 @@ public sealed class VRPlayerRig : MonoBehaviour
     bool bodyRendererHidden;
     Vector3 authoredCameraLocalPosition;
     Vector3 originLocalPosition;
+    Transform leftController;
     Transform rightController;
     Transform rightRayOrigin;
     Transform holdPoint;
@@ -48,6 +49,8 @@ public sealed class VRPlayerRig : MonoBehaviour
 
     public XROrigin Origin => origin;
     public Camera HeadCamera => headCamera;
+    /// <summary>左手コントローラー（追跡が途切れている間は非アクティブになる）。</summary>
+    public Transform LeftController => leftController;
     public bool IsDetached => detached;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -83,7 +86,7 @@ public sealed class VRPlayerRig : MonoBehaviour
         }
 
         origin.transform.localPosition = originLocalPosition;
-        FindRightHand();
+        FindHands();
         CreateHoldPoint();
         ConfigureGameplayComponents();
     }
@@ -225,25 +228,35 @@ public sealed class VRPlayerRig : MonoBehaviour
         return Vector3.zero;
     }
 
-    void FindRightHand()
+    void FindHands()
     {
         foreach (NearFarInteractor interactor in
                  origin.GetComponentsInChildren<NearFarInteractor>(true))
         {
-            if (interactor.handedness != InteractorHandedness.Right)
-            {
-                continue;
-            }
-
-            rightRayOrigin = interactor.transform;
-            rightController = interactor.transform.parent != null
+            Transform controller = interactor.transform.parent != null
                 ? interactor.transform.parent
                 : interactor.transform;
-            VRInput.RegisterRightHand(rightRayOrigin, interactor);
-            return;
+            if (interactor.handedness == InteractorHandedness.Left && leftController == null)
+            {
+                leftController = controller;
+            }
+            else if (interactor.handedness == InteractorHandedness.Right && rightRayOrigin == null)
+            {
+                rightRayOrigin = interactor.transform;
+                rightController = controller;
+                VRInput.RegisterRightHand(rightRayOrigin, interactor);
+            }
         }
 
-        Debug.LogWarning("VRPlayerRig: 右手の Near-Far Interactor が見つかりません。", origin);
+        if (rightRayOrigin == null)
+        {
+            Debug.LogWarning("VRPlayerRig: 右手の Near-Far Interactor が見つかりません。", origin);
+        }
+
+        if (leftController == null)
+        {
+            Debug.LogWarning("VRPlayerRig: 左手の Near-Far Interactor が見つかりません。", origin);
+        }
     }
 
     void CreateHoldPoint()
