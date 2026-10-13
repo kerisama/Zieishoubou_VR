@@ -18,7 +18,6 @@ public sealed class SpectatorCameraController : MonoBehaviour
     [SerializeField, Min(0.1f)] float vrMoveSpeed = 3f;
     // VR では速すぎると酔いやすいので、デスクトップ（3 倍）より控えめにする。
     [SerializeField, Min(1f)] float vrBoostMultiplier = 2f;
-    [SerializeField, Min(1f)] float vrSnapTurnAngle = 45f;
 
     float pitch;
     float yaw;
@@ -131,8 +130,8 @@ public sealed class SpectatorCameraController : MonoBehaviour
     }
 
     /// <summary>
-    /// VR 観戦: 左スティックで頭の向きへ水平移動、右スティック上下で昇降、左右でスナップターン、
-    /// 左グリップを握っている間は加速。
+    /// VR 観戦: 左スティックで頭の向きへ水平移動、右スティック上下で昇降、左右で向きを変える
+    /// （段階式か滑らかかは VRComfortSettings）、左グリップを握っている間は加速。
     /// </summary>
     void UpdateXRFlight(float deltaTime)
     {
@@ -160,14 +159,12 @@ public sealed class SpectatorCameraController : MonoBehaviour
 
         xrRig.Origin.transform.position += move * deltaTime;
 
-        if (vrTurnLatched)
+        // 上下（昇降）に倒しているときは向きを変えない。段階式か滑らかかはタイトル画面の設定に従う。
+        float turnX = Mathf.Abs(turnInput.x) > Mathf.Abs(turnInput.y) ? turnInput.x : 0f;
+        float angle = VRComfortSettings.GetTurnAngle(turnX, ref vrTurnLatched, deltaTime);
+        if (angle != 0f)
         {
-            vrTurnLatched = Mathf.Abs(turnInput.x) >= 0.35f;
-        }
-        else if (Mathf.Abs(turnInput.x) >= 0.75f && Mathf.Abs(turnInput.x) > Mathf.Abs(turnInput.y))
-        {
-            vrTurnLatched = true;
-            xrRig.Origin.RotateAroundCameraUsingOriginUp(Mathf.Sign(turnInput.x) * vrSnapTurnAngle);
+            xrRig.Origin.RotateAroundCameraUsingOriginUp(angle);
         }
     }
 

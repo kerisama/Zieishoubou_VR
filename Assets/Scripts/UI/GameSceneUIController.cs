@@ -347,7 +347,7 @@ public sealed class GameSceneUIController : MonoBehaviour
 
         if (currentMode == TitleSceneController.GameMode.Recon)
         {
-            if (WasEscapePressed())
+            if (WasPauseMenuPressed())
             {
                 if (pausedByReconMenu)
                 {
@@ -1117,7 +1117,8 @@ public sealed class GameSceneUIController : MonoBehaviour
                 extinguisherReady,
                 reporterSituationShared,
                 fireOutcomeReported,
-                customerFireWarningGiven);
+                customerFireWarningGiven,
+                VRInput.IsActive);
         toDoText.text = toDo + BuildSharedSituationText(
             TitleSceneController.SelectedRole,
             reporterSituationShared,
@@ -1222,7 +1223,8 @@ public sealed class GameSceneUIController : MonoBehaviour
         bool extinguisherReady,
         bool reporterSituationShared,
         bool fireOutcomeReported,
-        bool customerFireWarningGiven)
+        bool customerFireWarningGiven,
+        bool vrControls)
     {
         switch (role)
         {
@@ -1278,7 +1280,8 @@ public sealed class GameSceneUIController : MonoBehaviour
             case TitleSceneController.TrainingRole.Escort:
                 if (activeFireCount > 0)
                 {
-                    return "ToDo（避難誘導）：客へ火災を伝え、安全な出口へ誘導してください。";
+                    return "ToDo（避難誘導）：客へ火災を伝え、安全な出口へ誘導してください。\n" +
+                           BuildEscortControlGuide(vrControls);
                 }
 
                 return fireExtinguished
@@ -1288,6 +1291,17 @@ public sealed class GameSceneUIController : MonoBehaviour
             default:
                 return "ToDo：役割が選択されていません。";
         }
+    }
+
+    /// <summary>避難誘導の操作案内（半径 5m 以内の客が対象）。</summary>
+    /// <param name="vrControls">コントローラーで操作しているなら true。</param>
+    static string BuildEscortControlGuide(bool vrControls)
+    {
+        return vrControls
+            ? "・Aボタン：右手のレイで指した方向へ避難させる\n" +
+              "・Bボタン：自分について来させる（もう一度押すと解除）"
+            : "・Eキー：見ている方向へ避難させる\n" +
+              "・Qキー：自分について来させる（もう一度押すと解除）";
     }
 
     static string AddExtinguisherStatus(string toDo, bool extinguisherReady)
@@ -1684,7 +1698,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         {
             builder.Append(
                 "\n\n<size=21><color=#B8C1CC>" +
-                "基準参照：広島市 自衛消防訓練資料／東京消防庁 防火管理体制指導マニュアル・行動チェック表\n" +
+                "基準参照：広島市 自衛消防訓練資料、東京消防庁 防火管理体制指導マニュアル・行動チェック表\n" +
                 "「？」は計測できないため区分点の分子・分母から除外。「－」は今回の状況では適用なし。\n" +
                 "学習点は行動手順と情報連携のみで構成し、安全性と対応時間は独立に判定する。\n" +
                 "※本仕様は公的資料を参考にした独自の教材評価で、法定訓練の実施や公的認定の証明ではありません。" +
@@ -1742,8 +1756,14 @@ public sealed class GameSceneUIController : MonoBehaviour
         return observation;
     }
 
-    static bool WasEscapePressed()
+    /// <summary>一時停止メニューの開閉（デスクトップは Esc、VR は左コントローラーのメニューボタン）。</summary>
+    static bool WasPauseMenuPressed()
     {
+        if (VRInput.MenuPressedThisFrame)
+        {
+            return true;
+        }
+
 #if ENABLE_INPUT_SYSTEM
         if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
         {

@@ -8,7 +8,7 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 /// XR 動作中、訓練中や下見モードの HUD（状況・やること・経過時間など）を、視野の内側に浮かぶ小さなパネルへ
 /// 大きめの文字で表示する。元の HUD は画面の左上隅に小さく並ぶレイアウトのため、VR では
 /// 視野の端（レンズでぼやける位置）になってしまう。元の HUD は VR 中だけ透明にし、文字は毎フレーム写す。
-/// 訓練中の HUD は、VRLeftHandHud が左手に表示している間は出さない（左手の追跡が途切れたときはここに出す）。
+/// VRLeftHandHud が左手に表示している間は出さない（左手の追跡が途切れたときの代わりの表示）。
 /// キーパッドなど選んで押す UI が出ている間は、その UI に重ならないよう一時的に隠す。
 /// </summary>
 [DisallowMultipleComponent]
@@ -42,8 +42,8 @@ public sealed class VRHud : MonoBehaviour
             return;
         }
 
-        // 訓練中の HUD は、VRLeftHandHud が左手に出している間はここには出さない。
-        if (hudPanel == controller.UIforPractice && VRLeftHandHud.IsShowing)
+        // 訓練中・マップ確認中の HUD は、VRLeftHandHud が左手に出している間はここには出さない。
+        if (VRLeftHandHud.IsShowing)
         {
             HideDesktopHud();
             SetVisible(false);

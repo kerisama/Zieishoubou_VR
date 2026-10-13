@@ -15,6 +15,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 /// 右トリガー=消火器操作・ドア / 右グリップ=消火器を置く /
 /// A=客へ指示（右手のレイの方向へ向かわせる） / B=客を誘導 / X=通報（キーパッド） / Y=電話機を使う /
 /// 左スティック=移動 / 右スティック左右=スナップターン /
+/// 左メニュー（☰）=マップ確認中の一時停止メニュー（タイトルへ戻る） /
 /// 観戦中のみ: 右スティック上下=上昇・下降 / 左グリップ（握っている間）=加速
 /// </remarks>
 [DefaultExecutionOrder(-9900)]
@@ -34,6 +35,7 @@ public sealed class VRInput : MonoBehaviour
     InputAction buttonB;
     InputAction buttonX;
     InputAction buttonY;
+    InputAction menuButton;
     InputAction leftStick;
     InputAction rightStick;
 
@@ -54,6 +56,8 @@ public sealed class VRInput : MonoBehaviour
     public static bool BPressedThisFrame => IsActive && instance.buttonB.WasPressedThisFrame();
     public static bool XPressedThisFrame => IsActive && instance.buttonX.WasPressedThisFrame();
     public static bool YPressedThisFrame => IsActive && instance.buttonY.WasPressedThisFrame();
+    /// <summary>左コントローラーのメニュー（☰）ボタン。右手側はシステム用でアプリからは使えない。</summary>
+    public static bool MenuPressedThisFrame => IsActive && instance.menuButton.WasPressedThisFrame();
     public static Vector2 LeftStick =>
         IsActive ? Vector2.ClampMagnitude(instance.leftStick.ReadValue<Vector2>(), 1f) : Vector2.zero;
     public static Vector2 RightStick =>
@@ -103,6 +107,7 @@ public sealed class VRInput : MonoBehaviour
         buttonB = CreateButton("VR B", "<XRController>{RightHand}/{SecondaryButton}");
         buttonX = CreateButton("VR X", "<XRController>{LeftHand}/{PrimaryButton}");
         buttonY = CreateButton("VR Y", "<XRController>{LeftHand}/{SecondaryButton}");
+        menuButton = CreateButton("VR Menu", "<XRController>{LeftHand}/{MenuButton}");
         leftStick = CreateStick("VR Left Stick", "<XRController>{LeftHand}/{Primary2DAxis}");
         rightStick = CreateStick("VR Right Stick", "<XRController>{RightHand}/{Primary2DAxis}");
     }
@@ -196,7 +201,7 @@ public sealed class VRInput : MonoBehaviour
     {
         return new[]
         {
-            rightTrigger, rightGrip, leftGrip, buttonA, buttonB, buttonX, buttonY, leftStick, rightStick
+            rightTrigger, rightGrip, leftGrip, buttonA, buttonB, buttonX, buttonY, menuButton, leftStick, rightStick
         };
     }
 

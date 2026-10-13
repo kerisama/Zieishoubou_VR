@@ -109,6 +109,7 @@ public sealed class TitleSceneController : MonoBehaviour
     Button scenarioBuildButton;
     Button scenarioLoadButton;
     Button quitButton;
+    Button vrTurnStyleButton;
     Button singleButton;
     Button multiButton;
     Button modeSelectReturnButton;
@@ -268,6 +269,14 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
+        // VR の視点回転（右スティックで向きを変えるときの動き方）の設定。終了の上に置く。
+        vrTurnStyleButton = CloneButton(
+            quitButton,
+            quitButton.transform.parent,
+            "VRTurnStyle",
+            GetVRTurnStyleLabel());
+        vrTurnStyleButton.transform.SetSiblingIndex(quitButton.transform.GetSiblingIndex());
+
         // TitlePanel内のColumnが非アクティブで保存されていても表示できるようにする。
         titleStartButton.transform.parent.gameObject.SetActive(true);
         CreateOrConnectLoadedScenarioText();
@@ -332,6 +341,7 @@ public sealed class TitleSceneController : MonoBehaviour
         {
             SetButtonAction(scenarioLoadButton, LoadScenarioFromTitle);
         }
+        SetButtonAction(vrTurnStyleButton, ToggleVRTurnStyle);
         SetButtonAction(quitButton, QuitGame);
 
         SetButtonAction(singleButton, SelectSingle);
@@ -994,6 +1004,29 @@ public sealed class TitleSceneController : MonoBehaviour
 #else
         Application.Quit();
 #endif
+    }
+
+    /// <summary>VR で右スティックを左右に倒したときの向きの変え方を、段階式と滑らかで切り替える。</summary>
+    public void ToggleVRTurnStyle()
+    {
+        VRComfortSettings.Turn = VRComfortSettings.Turn == VRComfortSettings.TurnStyle.Smooth
+            ? VRComfortSettings.TurnStyle.Snap
+            : VRComfortSettings.TurnStyle.Smooth;
+
+        TMP_Text label = vrTurnStyleButton != null
+            ? vrTurnStyleButton.GetComponentInChildren<TMP_Text>(true)
+            : null;
+        if (label != null)
+        {
+            label.text = GetVRTurnStyleLabel();
+        }
+    }
+
+    static string GetVRTurnStyleLabel()
+    {
+        return VRComfortSettings.Turn == VRComfortSettings.TurnStyle.Smooth
+            ? "VRの視点回転：滑らか"
+            : "VRの視点回転：段階式";
     }
 
     void LoadGameScene()

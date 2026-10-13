@@ -89,6 +89,25 @@ public static class VRRigUtility
         origin.MoveCameraToWorldLocation(new Vector3(worldPosition.x, head.y, worldPosition.z));
     }
 
+    /// <summary>リグの指定した手の Near-Far Interactor（コントローラーのレイ）。見つからなければ null。</summary>
+    public static NearFarInteractor FindHandInteractor(XROrigin origin, InteractorHandedness handedness)
+    {
+        if (origin == null)
+        {
+            return null;
+        }
+
+        foreach (NearFarInteractor interactor in origin.GetComponentsInChildren<NearFarInteractor>(true))
+        {
+            if (interactor.handedness == handedness)
+            {
+                return interactor;
+            }
+        }
+
+        return null;
+    }
+
     public static bool IsHeadTracked()
     {
         UnityEngine.XR.InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);

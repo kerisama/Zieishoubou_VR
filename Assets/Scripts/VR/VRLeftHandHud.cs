@@ -1,12 +1,13 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// XR 動作中、訓練中の HUD（経過時間・火災状況・今やること）を、左手コントローラーのすぐ上に浮かぶ
-/// 小さなパネルへ表示する。パネルは左手に追従し、常に顔の方を向くので、左手を持ち上げれば
-/// いつでも状況と次の行動を確かめられる。
-/// 表示している間、VRHud（視野内のパネル）は訓練中の HUD を出さない。左手の追跡が途切れている間などは
+/// XR 動作中、訓練中の HUD（経過時間・火災状況・今やること）や、マップ確認（下見）中の案内を、
+/// 左手コントローラーのすぐ上に浮かぶ小さなパネルへ表示する。パネルは左手に追従し、常に顔の方を向くので、
+/// 左手を持ち上げればいつでも状況と次の行動を確かめられる。
+/// 表示している間、VRHud（視野内のパネル）は HUD を出さない。左手の追跡が途切れている間などは
 /// VRHud 側に表示される。キーパッドなど選んで押す UI が出ている間は、その UI に重ならないよう隠す。
 /// </summary>
 [DisallowMultipleComponent]
@@ -23,6 +24,8 @@ public sealed class VRLeftHandHud : MonoBehaviour
     // コントローラー（グリップの位置）から見た目で上へ離す距離。リングに重ならないようにする。
     const float GapAboveHand = 0.1f;
     const string ElapsedTimeLabel = "経過時間 ";
+    const string ReconMenuHint =
+        "<size=80%><color=#C8CDD3>左手のメニューボタン：一時停止（タイトルへ戻る）</color></size>";
     static readonly Color BackgroundColor = new Color(0f, 0f, 0f, 0.62f);
     static readonly Color DividerColor = new Color(1f, 1f, 1f, 0.3f);
 
@@ -34,8 +37,9 @@ public sealed class VRLeftHandHud : MonoBehaviour
     TextMeshProUGUI situationRow;
     GameObject divider;
     TextMeshProUGUI toDoRow;
+    readonly List<TMP_Text> reconTexts = new List<TMP_Text>();
 
-    /// <summary>左手のパネルに訓練中の HUD を表示しているなら true。</summary>
+    /// <summary>左手のパネルに HUD を表示しているなら true。</summary>
     public static bool IsShowing =>
         instance != null && instance.canvas != null && instance.canvas.gameObject.activeInHierarchy;
 
@@ -77,7 +81,14 @@ public sealed class VRLeftHandHud : MonoBehaviour
         Transform hand = rig != null ? rig.LeftController : null;
         Camera head = rig != null ? rig.HeadCamera : null;
         if (!VRInput.IsActive || hand == null || !hand.gameObject.activeInHierarchy || head == null ||
-            VRUINavigator.HasNavigableUI || !IsPracticeHudShown())
+            VRUINavigator.HasNavigableUI)
+        {
+            SetVisible(false);
+            return;
+        }
+
+        GameObject hudPanel = FindActiveHudPanel();
+        if (hudPanel == null)
         {
             SetVisible(false);
             return;
@@ -85,23 +96,32 @@ public sealed class VRLeftHandHud : MonoBehaviour
 
         EnsurePanel(hand);
         SetVisible(true);
-        MirrorTexts();
+        MirrorTexts(hudPanel);
         PlaceAboveHand(hand, head.transform);
     }
 
-    /// <summary>訓練中（UIforPractice の表示中）なら true。下見モードやリザルトの間は false。</summary>
-    bool IsPracticeHudShown()
+    /// <summary>
+    /// 表示中の HUD（訓練中は UIforPractice、マップ確認中は UIforRecon）。リザルトの間などは null。
+    /// </summary>
+    GameObject FindActiveHudPanel()
     {
         if (controller == null)
         {
             controller = FindAnyObjectByType<GameSceneUIController>();
             if (controller == null)
             {
-                return false;
+                return null;
             }
         }
 
-        return controller.UIforPractice != null && controller.UIforPractice.activeInHierarchy;
+        if (controller.UIforPractice != null && controller.UIforPractice.activeInHierarchy)
+        {
+            return controller.UIforPractice;
+        }
+
+        return controller.UIforRecon != null && controller.UIforRecon.activeInHierarchy
+            ? controller.UIforRecon
+            : null;
     }
 
     void EnsurePanel(Transform hand)
@@ -166,7 +186,7 @@ public sealed class VRLeftHandHud : MonoBehaviour
 
         // レイ（XRI）が当たらないよう GraphicRaycaster は付けない。
         VRUIOverlay.Apply(root.transform);
-        Debug.Log("[VR] 訓練中の経過時間・火災状況・今やることを左手のパネルに表示します。", root);
+        Debug.Log("[VR] 訓練中・マップ確認中の HUD を左手のパネルに表示します。", root);
     }
 
     static TextMeshProUGUI CreateRow(Transform panel, string name, float fontSize)
@@ -195,13 +215,17 @@ public sealed class VRLeftHandHud : MonoBehaviour
         return dividerObject;
     }
 
-    void MirrorTexts()
+    void MirrorTexts(GameObject hudPanel)
     {
         bool fontChanged = false;
-        bool hasTime = Mirror(timeRow, controller.TimeDisplay, ElapsedTimeLabel, ref fontChanged);
-        bool hasSituation = Mirror(situationRow, controller.Situation, string.Empty, ref fontChanged);
-        bool hasToDo = Mirror(toDoRow, controller.ToDo, string.Empty, ref fontChanged);
-        SetActive(divider, hasToDo && (hasTime || hasSituation));
+        if (hudPanel == controller.UIforPractice)
+        {
+            MirrorPracticeTexts(ref fontChanged);
+        }
+        else
+        {
+            MirrorReconTexts(hudPanel, ref fontChanged);
+        }
 
         if (fontChanged)
         {
@@ -210,31 +234,70 @@ public sealed class VRLeftHandHud : MonoBehaviour
         }
     }
 
-    /// <summary>元の HUD の文字を、頭に prefix を付けて行へ写す。写す文字がなければ行を隠し、false を返す。</summary>
-    static bool Mirror(TextMeshProUGUI row, TMP_Text source, string prefix, ref bool fontChanged)
+    void MirrorPracticeTexts(ref bool fontChanged)
     {
-        bool used = source != null && !string.IsNullOrWhiteSpace(source.text);
+        TMP_Text time = controller.TimeDisplay;
+        bool hasTime = Mirror(
+            timeRow, time, HasText(time) ? ElapsedTimeLabel + time.text : null, ref fontChanged);
+        bool hasSituation = Mirror(
+            situationRow, controller.Situation, TextOf(controller.Situation), ref fontChanged);
+        bool hasToDo = Mirror(toDoRow, controller.ToDo, TextOf(controller.ToDo), ref fontChanged);
+        SetActive(divider, hasToDo && (hasTime || hasSituation));
+    }
+
+    /// <summary>マップ確認（下見）中の HUD は案内文だけなので、上から順にやることの行へまとめて写す。</summary>
+    void MirrorReconTexts(GameObject hudPanel, ref bool fontChanged)
+    {
+        SetActive(timeRow.gameObject, false);
+        SetActive(situationRow.gameObject, false);
+        SetActive(divider, false);
+
+        hudPanel.GetComponentsInChildren(reconTexts);
+        reconTexts.RemoveAll(text => !HasText(text));
+        reconTexts.Sort((a, b) => b.rectTransform.position.y.CompareTo(a.rectTransform.position.y));
+
+        string joined = null;
+        foreach (TMP_Text text in reconTexts)
+        {
+            joined = joined == null ? text.text : joined + "\n" + text.text;
+        }
+
+        // 一時停止メニュー（タイトルへ戻る）は VR では左手のメニューボタンで開く。
+        joined = joined == null ? ReconMenuHint : joined + "\n" + ReconMenuHint;
+        Mirror(toDoRow, reconTexts.Count > 0 ? reconTexts[0] : null, joined, ref fontChanged);
+    }
+
+    /// <summary>
+    /// 文字を行へ写す。フォントと色は style（元の HUD の文字）に合わせる。
+    /// 写す文字がなければ行を隠し、false を返す。
+    /// </summary>
+    static bool Mirror(TextMeshProUGUI row, TMP_Text style, string text, ref bool fontChanged)
+    {
+        bool used = style != null && !string.IsNullOrWhiteSpace(text);
         SetActive(row.gameObject, used);
         if (!used)
         {
             return false;
         }
 
-        if (row.font != source.font)
+        if (row.font != style.font)
         {
-            row.font = source.font;
+            row.font = style.font;
             fontChanged = true;
         }
 
-        string text = prefix + source.text;
         if (row.text != text)
         {
             row.text = text;
         }
 
-        row.color = source.color;
+        row.color = style.color;
         return true;
     }
+
+    static bool HasText(TMP_Text text) => text != null && !string.IsNullOrWhiteSpace(text.text);
+
+    static string TextOf(TMP_Text text) => text != null ? text.text : null;
 
     static void SetActive(GameObject target, bool active)
     {

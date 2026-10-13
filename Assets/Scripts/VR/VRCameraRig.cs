@@ -2,10 +2,13 @@ using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 /// <summary>
 /// プレイヤーのいないシーン（タイトルなど）で、シーンのメインカメラを XR リグの頭にする。
 /// 配置済みカメラの位置と向きが、立った状態の目線になるように合わせる。
+/// 右手のレイは VRInput に登録し、レイで指したボタンを A／右トリガーで押せるようにする
+/// （登録しないと、スティックで選んでいる項目まで A で同時に押されてしまう）。
 /// </summary>
 [DefaultExecutionOrder(-9000)]
 [DisallowMultipleComponent]
@@ -16,6 +19,7 @@ public sealed class VRCameraRig : MonoBehaviour
     readonly VRRigUtility.RecenterRequest recenter = new VRRigUtility.RecenterRequest();
 
     XROrigin origin;
+    Transform rightRayOrigin;
     Vector3 viewPoint;
     Vector3 viewForward;
 
@@ -44,6 +48,23 @@ public sealed class VRCameraRig : MonoBehaviour
             viewPoint - Vector3.up * AssumedEyeHeight,
             Quaternion.LookRotation(viewForward.normalized, Vector3.up));
         origin = VRRigUtility.CreateRig(anchor, headCamera);
+
+        NearFarInteractor rightInteractor =
+            VRRigUtility.FindHandInteractor(origin, InteractorHandedness.Right);
+        if (rightInteractor != null)
+        {
+            rightRayOrigin = rightInteractor.transform;
+            VRInput.RegisterRightHand(rightRayOrigin, rightInteractor);
+        }
+        else if (origin != null)
+        {
+            Debug.LogWarning("VRCameraRig: 右手の Near-Far Interactor が見つかりません。", origin);
+        }
+    }
+
+    void OnDestroy()
+    {
+        VRInput.UnregisterRightHand(rightRayOrigin);
     }
 
     void OnEnable()

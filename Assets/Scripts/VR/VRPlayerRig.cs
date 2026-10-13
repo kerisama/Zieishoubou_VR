@@ -6,7 +6,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 /// <summary>
 /// ローカルプレイヤーに XR リグを取り付け、HMD とコントローラーで操作できるようにする。
 /// 移動・衝突は従来どおり PlayerMovement（Rigidbody）が担当し、ここでは
-/// 頭の位置合わせ、スナップターン、右手レイと消火器の保持位置の受け渡しを行う。
+/// 頭の位置合わせ、右スティックでの向き変え、右手レイと消火器の保持位置の受け渡しを行う。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,9 +23,6 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 [DisallowMultipleComponent]
 public sealed class VRPlayerRig : MonoBehaviour
 {
-    const float SnapTurnAngle = 45f;
-    const float SnapTurnPressThreshold = 0.75f;
-    const float SnapTurnReleaseThreshold = 0.35f;
     const string RigAnchorName = "XR Rig Anchor";
     // レイの向きの水平成分がこれより小さい（真上・真下から約 6° 以内）ときは、誘導の向きを決めない。
     const float MinHorizontalPointing = 0.1f;
@@ -129,7 +126,7 @@ public sealed class VRPlayerRig : MonoBehaviour
             return;
         }
 
-        UpdateSnapTurn();
+        UpdateTurn();
     }
 
     void LateUpdate()
@@ -382,7 +379,7 @@ public sealed class VRPlayerRig : MonoBehaviour
         Cursor.visible = false;
     }
 
-    void UpdateSnapTurn()
+    void UpdateTurn()
     {
         // 移動できない状態（リザルト・観戦・一時停止など）や、スティックで UI を選んでいる間は向きも変えない。
         if ((movement != null && !movement.enabled) || VRUINavigator.HasNavigableUI)
@@ -391,24 +388,13 @@ public sealed class VRPlayerRig : MonoBehaviour
             return;
         }
 
-        float input = VRInput.RightStick.x;
-        if (snapTurnLatched)
+        // 段階式か滑らかかはタイトル画面の設定（VRComfortSettings）に従う。
+        float angle = VRComfortSettings.GetTurnAngle(
+            VRInput.RightStick.x, ref snapTurnLatched, Time.deltaTime);
+        if (angle != 0f)
         {
-            if (Mathf.Abs(input) < SnapTurnReleaseThreshold)
-            {
-                snapTurnLatched = false;
-            }
-
-            return;
+            RotateAroundHead(angle);
         }
-
-        if (Mathf.Abs(input) < SnapTurnPressThreshold)
-        {
-            return;
-        }
-
-        snapTurnLatched = true;
-        RotateAroundHead(Mathf.Sign(input) * SnapTurnAngle);
     }
 
     void RotateAroundHead(float angle)

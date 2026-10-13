@@ -369,7 +369,7 @@ internal sealed class LanRoomService : IDisposable
             var members = new List<string>();
             if (!string.IsNullOrEmpty(hostDisplayName))
             {
-                members.Add(hostDisplayName + "（Host／自分）");
+                members.Add(hostDisplayName + "（Host・自分）");
             }
 
             for (int i = 0; i < hostPeers.Count; i++)
