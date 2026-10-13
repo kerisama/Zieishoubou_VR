@@ -1,6 +1,7 @@
 using System.Collections;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.TestTools;
 
 namespace VRTraining.Fire.Tests
@@ -211,6 +212,37 @@ namespace VRTraining.Fire.Tests
             Assert.That(Physics.Raycast(new Vector3(-2f, 1.75f, 0f), Vector3.right, 4f), Is.True);
             Assert.That(Physics.Raycast(new Vector3(-2f, 1.85f, 0f), Vector3.right, 4f), Is.False);
             Assert.That(Physics.Raycast(new Vector3(-2f, 0.05f, 0f), Vector3.right, 4f), Is.True);
+
+            yield return DestroyTestObject(fireObject);
+        }
+
+        [UnityTest]
+        public IEnumerator FireNavMeshObstacle_MatchesBlockedRadiusAndFlameHeight()
+        {
+            GameObject fireObject = CreateInactiveFire("Obstacle Fire");
+            FireSpreadController spread = fireObject.AddComponent<FireSpreadController>();
+            spread.initialRadius = 0.5f;
+            spread.initialHeight = 1.5f;
+            spread.radiusGrowthPerStep = 0f;
+            spread.heightGrowthPerStep = 0f;
+            spread.blockedMargin = 2f;
+            spread.unextinguishableArea = 100f;
+            spread.enabled = false;
+
+            fireObject.SetActive(true);
+            yield return null;
+
+            GameObject hazard = GameObject.Find("Obstacle Fire Hazard Volume");
+            Assert.That(hazard, Is.Not.Null);
+            NavMeshObstacle obstacle = hazard.GetComponent<NavMeshObstacle>();
+            Assert.That(obstacle, Is.Not.Null);
+
+            // NavMeshObstacle の大きさはローカル空間で測られるので、拡大をかけた実寸で比べる。
+            // NPC が避ける範囲は半径 0.5m＋blockedMargin 2m、高さは炎の高さ。
+            Vector3 scale = hazard.transform.lossyScale;
+            Assert.That(obstacle.radius * Mathf.Max(scale.x, scale.z), Is.EqualTo(2.5f).Within(0.001f));
+            Assert.That(obstacle.height * scale.y, Is.EqualTo(1.5f).Within(0.001f));
+            Assert.That(obstacle.center, Is.EqualTo(Vector3.zero));
 
             yield return DestroyTestObject(fireObject);
         }

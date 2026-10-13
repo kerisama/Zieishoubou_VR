@@ -260,8 +260,14 @@ public class FireSpreadController : MonoBehaviour
         hazardCollider.sharedMesh = hazardColliderMesh;
         hazardCollider.isTrigger = false;
 
+        // NavMeshObstacle の大きさはこのオブジェクトのローカル空間で測られ、UpdateHazardVolume の拡大がかかる。
+        // メッシュと同じ半径 1・高さ 1 にしておくと、拡大後に通行禁止の範囲（半径＋blockedMargin、炎の高さ）と一致する。
+        // （実寸の値を入れると拡大が二重にかかり、半径が（半径＋blockedMargin）の 2 乗になっていた）
         hazardObstacle = hazardVolume.AddComponent<NavMeshObstacle>();
         hazardObstacle.shape = NavMeshObstacleShape.Capsule;
+        hazardObstacle.radius = 1f;
+        hazardObstacle.height = 1f;
+        hazardObstacle.center = Vector3.zero;
         hazardObstacle.carving = true;
         hazardObstacle.carveOnlyStationary = true;
     }
@@ -274,18 +280,16 @@ public class FireSpreadController : MonoBehaviour
         }
 
         float blockedRadius = CurrentRadius + Mathf.Max(blockedMargin, 0f);
-        Vector3 size = new Vector3(blockedRadius * 2f, CurrentHeight, blockedRadius * 2f);
         Vector3 center = transform.position + Vector3.up * CurrentHeight * 0.5f;
 
         hazardVolume.transform.SetPositionAndRotation(center, Quaternion.identity);
-        // The generated mesh has radius 1 and height 1 (times colliderScale).
-        // Scaling it this way produces a flat-ended cylinder that follows the fire dimensions.
+        // The generated mesh (times colliderScale) and the NavMeshObstacle both have
+        // radius 1 and height 1 in local space. Scaling it this way produces a
+        // flat-ended cylinder that follows the fire dimensions.
         hazardVolume.transform.localScale = new Vector3(
             blockedRadius,
             CurrentHeight,
             blockedRadius);
-        hazardObstacle.size = size;
-        hazardObstacle.center = Vector3.zero;
         SetHazardEnabled(true);
     }
 
