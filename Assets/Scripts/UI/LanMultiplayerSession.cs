@@ -32,6 +32,9 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     const string ScenarioStateMessage = "SCENARIO_STATE";
     const string GameCommandMessage = "GAME_COMMAND";
     const string GameStateMessage = "GAME_STATE";
+    const string HeartbeatMessage = "HEARTBEAT";
+    const float HeartbeatIntervalSeconds = 1f;
+    const float HeartbeatTimeoutSeconds = 3f;
 
     static LanMultiplayerSession instance;
     static bool applicationQuitting;
@@ -40,9 +43,14 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     readonly Dictionary<string, TitleSceneController.TrainingRole> roles =
         new Dictionary<string, TitleSceneController.TrainingRole>();
     readonly HashSet<string> readyMembers = new HashSet<string>();
+    readonly Dictionary<string, Dictionary<string, string>> processedCommands =
+        new Dictionary<string, Dictionary<string, string>>();
+    readonly Dictionary<string, float> lastHeartbeats = new Dictionary<string, float>();
+    readonly HashSet<string> timedOutMembers = new HashSet<string>();
 
     LanRoomService roomService;
     bool gameLoadIssued;
+    float nextHeartbeatTime;
 
     public static LanMultiplayerSession Instance
     {
@@ -65,11 +73,13 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     internal LanRoomService RoomService => roomService;
     public bool IsSessionActive => roomService != null && roomService.IsSessionActive;
     public bool IsHost => roomService != null && roomService.IsHost;
+    public bool IsDedicatedServer => IsHost;
     public bool IsClient => roomService != null && roomService.IsClient;
     public string LocalPeerId => roomService != null ? roomService.LocalPeerId : string.Empty;
     public string HostPeerId => roomService != null ? roomService.HostPeerId : string.Empty;
     public bool IsLocalReady => readyMembers.Contains(LocalPeerId);
     public bool IsGameLoadIssued => gameLoadIssued;
+    public string CurrentCommandId { get; private set; } = string.Empty;
 
     public TitleSceneController.TrainingRole LocalRole => GetRole(LocalPeerId);
 
@@ -81,6 +91,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     public event Action<string> SessionDisconnected;
     public event Action<string, string> GameCommandReceived;
     public event Action<string, string> GameStateReceived;
+    public event Action<string> ParticipantDisconnected;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
@@ -116,6 +127,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     void Update()
     {
         roomService?.Pump();
+        TickHeartbeat();
     }
 
     void OnApplicationQuit()
@@ -219,12 +231,13 @@ public sealed class LanMultiplayerSession : MonoBehaviour
 
         if (IsHost)
         {
-            GameCommandReceived?.Invoke(LocalPeerId, command);
-            return true;
+            // The PC is a dedicated authority server and never submits trainee actions.
+            return false;
         }
 
         return roomService.SendSessionMessageToHost(
-            GameCommandMessage + "|" + EncodeField(command));
+            GameCommandMessage + "|" + Guid.NewGuid().ToString("N") + "|" +
+            EncodeField(command));
     }
 
     public bool BroadcastGameState(string sourceMemberId, string state)
@@ -289,6 +302,10 @@ public sealed class LanMultiplayerSession : MonoBehaviour
 
         roles.Remove(memberId);
         readyMembers.Remove(memberId);
+        lastHeartbeats.Remove(memberId);
+        timedOutMembers.Remove(memberId);
+        processedCommands.Remove(memberId);
+        ParticipantDisconnected?.Invoke(memberId);
         RefreshMembersFromHostService();
         BroadcastMemberState();
         BroadcastRoleState();
@@ -355,10 +372,24 @@ public sealed class LanMultiplayerSession : MonoBehaviour
                 break;
 
             case GameCommandMessage:
-                if (fields.Length == 2 && gameLoadIssued)
+                if (fields.Length == 3 && gameLoadIssued &&
+                    AcceptCommandId(senderId, fields[1], fields[2]))
                 {
-                    GameCommandReceived?.Invoke(senderId, DecodeField(fields[1]));
+                    CurrentCommandId = fields[1];
+                    try
+                    {
+                        GameCommandReceived?.Invoke(senderId, DecodeField(fields[2]));
+                    }
+                    finally
+                    {
+                        CurrentCommandId = string.Empty;
+                    }
                 }
+                break;
+
+            case HeartbeatMessage:
+                lastHeartbeats[senderId] = Time.realtimeSinceStartup;
+                timedOutMembers.Remove(senderId);
                 break;
         }
     }
@@ -481,7 +512,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
 
     void TryIssueGameLoad()
     {
-        if (!IsHost || !IsSessionActive || gameLoadIssued || members.Count == 0)
+        if (!IsHost || !IsSessionActive || gameLoadIssued || members.Count != 3)
         {
             return;
         }
@@ -521,10 +552,17 @@ public sealed class LanMultiplayerSession : MonoBehaviour
             LanRoomService.MemberInfo member = serviceMembers[i];
             members.Add(new SessionMember(member.Id, member.DisplayName));
             validIds.Add(member.Id);
+            if (!lastHeartbeats.ContainsKey(member.Id))
+            {
+                lastHeartbeats[member.Id] = Time.realtimeSinceStartup;
+            }
         }
 
         RemoveUnknownKeys(roles, validIds);
         readyMembers.RemoveWhere(id => !validIds.Contains(id));
+        RemoveUnknownKeys(lastHeartbeats, validIds);
+        timedOutMembers.RemoveWhere(id => !validIds.Contains(id));
+        RemoveUnknownKeys(processedCommands, validIds);
         MemberListChanged?.Invoke();
     }
 
@@ -656,11 +694,78 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         return false;
     }
 
+    void TickHeartbeat()
+    {
+        if (!IsSessionActive)
+        {
+            return;
+        }
+
+        float now = Time.realtimeSinceStartup;
+        if (!IsHost)
+        {
+            if (now >= nextHeartbeatTime)
+            {
+                roomService.SendSessionMessageToHost(HeartbeatMessage);
+                nextHeartbeatTime = now + HeartbeatIntervalSeconds;
+            }
+            return;
+        }
+
+        for (int i = 0; i < members.Count; i++)
+        {
+            string memberId = members[i].Id;
+            if (!lastHeartbeats.TryGetValue(memberId, out float lastSeen))
+            {
+                lastHeartbeats[memberId] = now;
+                continue;
+            }
+            if (now - lastSeen > HeartbeatTimeoutSeconds && timedOutMembers.Add(memberId))
+            {
+                ParticipantDisconnected?.Invoke(memberId);
+            }
+        }
+    }
+
+    bool AcceptCommandId(string senderId, string commandId, string encodedPayload)
+    {
+        if (!Guid.TryParseExact(commandId, "N", out _))
+        {
+            return false;
+        }
+        if (!processedCommands.TryGetValue(senderId, out Dictionary<string, string> commands))
+        {
+            commands = new Dictionary<string, string>();
+            processedCommands[senderId] = commands;
+        }
+        if (commands.TryGetValue(commandId, out string previousPayload))
+        {
+            if (previousPayload != encodedPayload)
+            {
+                Debug.LogWarning(
+                    "LanMultiplayerSession: 同じcommandIdが異なる内容で再利用されました: " +
+                    senderId + "/" + commandId, this);
+            }
+            return false;
+        }
+        if (commands.Count >= 512)
+        {
+            commands.Clear();
+        }
+        commands[commandId] = encodedPayload;
+        return true;
+    }
+
     void ClearNegotiationState()
     {
         members.Clear();
         roles.Clear();
         readyMembers.Clear();
+        processedCommands.Clear();
+        lastHeartbeats.Clear();
+        timedOutMembers.Clear();
+        nextHeartbeatTime = 0f;
+        CurrentCommandId = string.Empty;
         gameLoadIssued = false;
     }
 

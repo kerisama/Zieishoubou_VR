@@ -68,6 +68,14 @@ public sealed class VRPlayerRig : MonoBehaviour
 
     void Awake()
     {
+        if (LanMultiplayerSession.HasInstance &&
+            LanMultiplayerSession.Instance.IsDedicatedServer)
+        {
+            // The PC owns only the authority/overview camera. It must not create a
+            // local XR trainee or consume a participant slot.
+            enabled = false;
+            return;
+        }
         if (!IsAuthoritativePlayer())
         {
             StripFromClone();

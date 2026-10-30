@@ -236,9 +236,12 @@ internal sealed class LanRoomService : IDisposable
     }
 
     const string ProtocolMagic = "JISHOBO_VR_ROOM";
-    const string ProtocolVersion = "2";
+    // Protocol v3 changes capacity semantics: the PC is a dedicated server and
+    // does not consume one of the three trainee slots.
+    const string ProtocolVersion = "3";
     const int DiscoveryPort = 47777;
     const int MaxMembers = 3;
+    const int DefaultGamePort = 7777;
     const int AdvertiseIntervalMilliseconds = 700;
     const int DiscoveryReceiveTimeoutMilliseconds = 500;
     const int ConnectTimeoutMilliseconds = 5000;
@@ -367,11 +370,6 @@ internal sealed class LanRoomService : IDisposable
         lock (stateGate)
         {
             var members = new List<string>();
-            if (!string.IsNullOrEmpty(hostDisplayName))
-            {
-                members.Add(hostDisplayName + "（Host・自分）");
-            }
-
             for (int i = 0; i < hostPeers.Count; i++)
             {
                 members.Add(hostPeers[i].DisplayName);
@@ -388,7 +386,6 @@ internal sealed class LanRoomService : IDisposable
             var members = new List<MemberInfo>();
             if (hosting && !string.IsNullOrEmpty(localPeerId))
             {
-                members.Add(new MemberInfo(localPeerId, hostDisplayName, true));
                 for (int i = 0; i < hostPeers.Count; i++)
                 {
                     HostPeer peer = hostPeers[i];
@@ -443,7 +440,7 @@ internal sealed class LanRoomService : IDisposable
         TcpListener listener = null;
         try
         {
-            listener = new TcpListener(IPAddress.Any, 0);
+            listener = new TcpListener(IPAddress.Any, DefaultGamePort);
             listener.Start();
         }
         catch (Exception exception)
@@ -587,6 +584,12 @@ internal sealed class LanRoomService : IDisposable
             if (!hosting || !acceptingMembers)
             {
                 error = "開始できるHostルームがありません。";
+                return false;
+            }
+            if (hostPeers.Count != MaxMembers)
+            {
+                error = "標準訓練にはQuest 3台の接続が必要です（現在" +
+                        hostPeers.Count + "台）。";
                 return false;
             }
 
@@ -902,7 +905,7 @@ internal sealed class LanRoomService : IDisposable
                     {
                         rejection = "この部屋は募集を終了しました。";
                     }
-                    else if (hostPeers.Count + 1 >= MaxMembers)
+                    else if (hostPeers.Count >= MaxMembers)
                     {
                         rejection = "この部屋は満員です。";
                     }
@@ -1022,7 +1025,7 @@ internal sealed class LanRoomService : IDisposable
                 int memberCount;
                 lock (stateGate)
                 {
-                    memberCount = 1 + hostPeers.Count;
+                    memberCount = hostPeers.Count;
                 }
 
                 string advertisement = BuildMessage(

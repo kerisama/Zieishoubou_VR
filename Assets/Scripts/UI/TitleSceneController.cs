@@ -474,8 +474,8 @@ public sealed class TitleSceneController : MonoBehaviour
         SetOnlyActive(hostRoom);
 
         string playerName = GetLocalPlayerName();
-        string roomName = playerName + " の部屋";
-        if (!lanRoom.StartHost(roomName, playerName, out string error))
+        string roomName = playerName + " PC管理サーバー";
+        if (!lanRoom.StartHost(roomName, "PC管理者", out string error))
         {
             hostStartButton.interactable = false;
             hostMembersText.text = error + "\n戻るボタンで前の画面へ戻ってください。";
@@ -483,7 +483,7 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
-        hostStartButton.interactable = true;
+        hostStartButton.interactable = false;
         UpdateHostMembers();
         SelectButton(hostStartButton);
     }
@@ -724,6 +724,18 @@ public sealed class TitleSceneController : MonoBehaviour
         SelectedMultiplayerRole = cameFromHost ? MultiplayerRole.Host : MultiplayerRole.Slave;
         ResetSlaveWaitingState();
         pendingRole = TrainingRole.None;
+        if (cameFromHost)
+        {
+            // The Windows PC is a dedicated authority server. It owns no trainee
+            // role and waits on this management screen while Quest clients choose
+            // roles, load the scenario and report Ready.
+            hostStatus = "Quest側の役割選択と準備完了を待っています。";
+            hostStartButton.interactable = false;
+            SetButtonLabel(hostStartButton, "準備完了待ち", 30f);
+            SetOnlyActive(hostRoom);
+            UpdateHostMembers();
+            return;
+        }
         roleSelectionStatus = "参加者ごとに異なる役割を選択してください。";
         ShowRoleSelect();
     }
@@ -781,6 +793,15 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
+        if (multiplayerSession.IsDedicatedServer)
+        {
+            loadingGameScene = true;
+            SelectedRole = TrainingRole.None;
+            SelectedGameMode = GameMode.Practice;
+            LoadGameScene();
+            return;
+        }
+
         TrainingRole assignedRole = multiplayerSession.LocalRole;
         if (assignedRole == TrainingRole.None)
         {
@@ -803,19 +824,10 @@ public sealed class TitleSceneController : MonoBehaviour
 
         List<string> members = lanRoom.GetMembers();
         string roomName = lanRoom.HostedRoomName;
-        if (members.Count == 0)
-        {
-            if (!string.IsNullOrWhiteSpace(hostStatus))
-            {
-                hostMembersText.text = hostStatus;
-            }
-            return;
-        }
-
         var lines = new List<string>
         {
-            string.IsNullOrWhiteSpace(roomName) ? "参加メンバー" : roomName,
-            "参加メンバー " + members.Count + "/3"
+            string.IsNullOrWhiteSpace(roomName) ? "PC管理サーバー" : roomName,
+            "Quest参加者 " + members.Count + "/3"
         };
         for (int i = 0; i < members.Count; i++)
         {
@@ -827,6 +839,14 @@ public sealed class TitleSceneController : MonoBehaviour
             lines.Add(hostStatus);
         }
         hostMembersText.text = string.Join("\n", lines);
+        if (!lanRoom.IsSessionActive)
+        {
+            hostStartButton.interactable = members.Count == 3;
+            SetButtonLabel(
+                hostStartButton,
+                members.Count == 3 ? "この3名で準備へ進む" : "Quest 3台の接続待ち",
+                members.Count == 3 ? 30f : 28f);
+        }
     }
 
     void UpdateSlaveRoomButtons()

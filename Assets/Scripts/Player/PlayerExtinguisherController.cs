@@ -481,6 +481,12 @@ public class PlayerExtinguisherController : MonoBehaviour
         UpdateSprayLine();
     }
 
+    /// <summary>停止・切断・避難時に放射演出を即時停止する。</summary>
+    public void StopNetworkSpray()
+    {
+        HideSprayEffects();
+    }
+
     bool SendExtinguisherHit(Collider targetCollider, Vector3 hitPoint)
     {
         FireExtinguishable fire = targetCollider.GetComponentInParent<FireExtinguishable>();

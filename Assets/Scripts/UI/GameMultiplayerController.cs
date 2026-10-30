@@ -100,6 +100,11 @@ public sealed class GameMultiplayerController : MonoBehaviour
     bool reportCompleted;
     bool reportNotificationPending;
     bool trainingFinished;
+    bool trainingPaused;
+    string pauseReason = string.Empty;
+    string finishReason = string.Empty;
+    float pauseStartedAt;
+    float accumulatedPausedTime;
     bool returningToTitle;
     bool initialized;
 
@@ -107,9 +112,13 @@ public sealed class GameMultiplayerController : MonoBehaviour
     public static bool IsActive => instance != null && instance.initialized;
     public bool IsHost => session != null && session.IsHost;
     public bool IsTrainingFinished => trainingFinished;
+    public bool IsTrainingPaused => trainingPaused;
+    public string PauseReason => pauseReason;
+    public string FinishReason => finishReason;
     public bool IsReportCompleted => reportCompleted;
     public float SynchronizedElapsedTime => IsHost
-        ? Mathf.Max(0f, Time.unscaledTime - hostStartedAt)
+        ? Mathf.Max(0f, Time.unscaledTime - hostStartedAt - accumulatedPausedTime -
+            (trainingPaused ? Time.unscaledTime - pauseStartedAt : 0f))
         : Mathf.Max(0f, synchronizedElapsedTime);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -204,6 +213,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         session.MemberListChanged += HandleMemberListChanged;
         session.RoleAssignmentsChanged += RefreshRemotePlayerAppearance;
         session.SessionDisconnected += HandleSessionDisconnected;
+        session.ParticipantDisconnected += HandleParticipantDisconnected;
 
         if (!session.IsHost)
         {
@@ -222,6 +232,9 @@ public sealed class GameMultiplayerController : MonoBehaviour
 
         if (session.IsHost)
         {
+            ConfigureDedicatedServerObserver();
+            DedicatedServerMonitor.Ensure(this);
+            OnlineSessionRecorder.Ensure(this);
             for (int i = 0; i < extinguishers.Count; i++)
             {
                 BroadcastItemState(extinguishers[i]);
@@ -233,6 +246,10 @@ public sealed class GameMultiplayerController : MonoBehaviour
 
     void OnDestroy()
     {
+        if (trainingPaused)
+        {
+            Time.timeScale = 1f;
+        }
         if (session != null)
         {
             session.GameCommandReceived -= HandleGameCommand;
@@ -240,6 +257,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
             session.MemberListChanged -= HandleMemberListChanged;
             session.RoleAssignmentsChanged -= RefreshRemotePlayerAppearance;
             session.SessionDisconnected -= HandleSessionDisconnected;
+            session.ParticipantDisconnected -= HandleParticipantDisconnected;
         }
 
         if (instance == this)
@@ -256,7 +274,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
 
         float now = Time.unscaledTime;
-        if (now >= nextPlayerSendTime)
+        if (!session.IsHost && now >= nextPlayerSendTime)
         {
             SendLocalPlayerState();
             nextPlayerSendTime = now + PlayerSendInterval;
@@ -527,11 +545,22 @@ public sealed class GameMultiplayerController : MonoBehaviour
         {
             return;
         }
-
         string[] fields = command.Split('|');
         if (fields.Length == 0)
         {
             return;
+        }
+        if (trainingPaused || (trainingFinished && fields[0] != "RETURN_TITLE"))
+        {
+            return;
+        }
+        if (fields[0] != "PLAYER")
+        {
+            OnlineSessionRecorder.RecordRequest(
+                senderId,
+                session.CurrentCommandId,
+                fields[0],
+                command);
         }
 
         switch (fields[0])
@@ -626,6 +655,9 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 break;
             case "RETURN_TITLE":
                 LoadTitleScene();
+                break;
+            case "SESSION":
+                ApplySessionState(fields);
                 break;
         }
     }
@@ -736,6 +768,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
 
         fire.Extinguishable.ReceiveExtinguisherSpray(Mathf.Clamp(sprayDelta, 0f, 0.15f));
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "EXTINGUISH", fireId, Vector(hitPoint));
         BroadcastFireSnapshot();
     }
 
@@ -772,6 +806,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
 
         ApplyItemOwnership(item, senderId, item.Transform.position, item.Transform.rotation);
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "ITEM_PICKUP", itemId);
         BroadcastItemState(item);
     }
 
@@ -804,6 +840,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
 
         ApplyItemOwnership(item, string.Empty, requestedPosition, requestedRotation);
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "ITEM_DROP", itemId, Vector(requestedPosition));
         BroadcastItemState(item);
     }
 
@@ -831,6 +869,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return;
         }
 
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "ITEM_ANIM", itemId, requestedPhase.ToString());
         BroadcastItemPreparationState(item);
     }
 
@@ -855,6 +895,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
         // ApplySprayState は所有者自身の端末では何もしないので、
         // Host が自分で放射している場合に二重再生にはならない。
         ApplySprayState(fields);
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "SPRAY", itemId, Vector(endPoint));
         session.BroadcastGameState(senderId, string.Join("|", fields));
     }
 
@@ -884,6 +926,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
         {
             ToggleNearbyCustomerLead(senderId, leader);
         }
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "CUSTOMER", fields[1], Vector(direction));
     }
 
     void HandleReportCommand(string senderId)
@@ -899,6 +943,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
         {
             reportNotificationPending = false;
         }
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "REPORT", string.Empty);
         session.BroadcastGameState(session.LocalPeerId, "REPORT_STATE|1");
     }
 
@@ -916,6 +962,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
             out string fireLocation,
             out string unavailableExits);
         TrainingCommunicationState.ApplyReporterSituation(fireLocation, unavailableExits);
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "SITUATION_SHARE", string.Empty, fireLocation);
         BroadcastCommunicationState();
     }
 
@@ -938,6 +986,9 @@ public sealed class GameMultiplayerController : MonoBehaviour
             succeeded,
             fireLocation,
             unavailableExits);
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "FIRE_OUTCOME_REPORT", string.Empty,
+            succeeded ? "success" : "failed");
         BroadcastCommunicationState();
     }
 
@@ -990,6 +1041,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
         }
 
         exitedMembers.Add(senderId);
+        OnlineSessionRecorder.RecordAccepted(
+            senderId, session.CurrentCommandId, "EXIT", string.Empty);
         EvaluateTrainingFinished();
         BroadcastExitState();
     }
@@ -1524,6 +1577,10 @@ public sealed class GameMultiplayerController : MonoBehaviour
             }
         }
         trainingFinished = true;
+        finishReason = "AllParticipantsEvacuated";
+        BroadcastSessionState("FINISHED");
+        OnlineSessionRecorder.RecordSystem("FINISH", finishReason);
+        OnlineSessionRecorder.Finish(finishReason, false);
     }
 
     void CacheAuthorityEntities()
@@ -1872,6 +1929,147 @@ public sealed class GameMultiplayerController : MonoBehaviour
         {
             EvaluateTrainingFinished();
             BroadcastExitState();
+        }
+    }
+
+    void ConfigureDedicatedServerObserver()
+    {
+        if (!session.IsDedicatedServer || localPlayer == null)
+        {
+            return;
+        }
+
+        // The scene's authored player camera is reused as the PC overview camera,
+        // but the PC must never perform trainee actions or create an XR trainee rig.
+        foreach (PlayerExtinguisherController controller in
+                 localPlayer.GetComponentsInChildren<PlayerExtinguisherController>(true))
+        {
+            controller.enabled = false;
+        }
+        foreach (PlayerCustomerCommand command in
+                 localPlayer.GetComponentsInChildren<PlayerCustomerCommand>(true))
+        {
+            command.enabled = false;
+        }
+    }
+
+    void HandleParticipantDisconnected(string memberId)
+    {
+        if (session.IsHost && !trainingFinished)
+        {
+            AdminPause("参加者 " + memberId + " の通信が途絶しました");
+        }
+    }
+
+    public void AdminPause(string reason = "管理者一時停止")
+    {
+        if (!session.IsHost || trainingFinished || trainingPaused)
+        {
+            return;
+        }
+        trainingPaused = true;
+        pauseStartedAt = Time.unscaledTime;
+        pauseReason = string.IsNullOrWhiteSpace(reason) ? "管理者一時停止" : reason;
+        Time.timeScale = 0f;
+        StopAllNetworkSprays();
+        BroadcastSessionState("PAUSED");
+        OnlineSessionRecorder.RecordSystem("PAUSE", pauseReason);
+    }
+
+    public void AdminResume()
+    {
+        if (!session.IsHost || trainingFinished || !trainingPaused)
+        {
+            return;
+        }
+        accumulatedPausedTime += Mathf.Max(0f, Time.unscaledTime - pauseStartedAt);
+        trainingPaused = false;
+        pauseReason = string.Empty;
+        Time.timeScale = 1f;
+        BroadcastSessionState("RUNNING");
+        OnlineSessionRecorder.RecordSystem("RESUME", "AdministratorResume");
+    }
+
+    public void AdminFinish()
+    {
+        FinishFromAdministrator("AdministratorFinished", false);
+    }
+
+    public void AdminAbort()
+    {
+        FinishFromAdministrator("AdministratorAborted", true);
+    }
+
+    void FinishFromAdministrator(string reason, bool aborted)
+    {
+        if (!session.IsHost || trainingFinished)
+        {
+            return;
+        }
+        if (trainingPaused)
+        {
+            accumulatedPausedTime += Mathf.Max(0f, Time.unscaledTime - pauseStartedAt);
+        }
+        trainingPaused = false;
+        trainingFinished = true;
+        finishReason = reason;
+        pauseReason = string.Empty;
+        Time.timeScale = 1f;
+        StopAllNetworkSprays();
+        BroadcastExitState();
+        BroadcastSessionState(aborted ? "ABORTED" : "FINISHED");
+        OnlineSessionRecorder.RecordSystem(aborted ? "ABORT" : "FINISH", reason);
+        OnlineSessionRecorder.Finish(reason, aborted);
+    }
+
+    void BroadcastSessionState(string phase)
+    {
+        session.BroadcastGameState(
+            session.LocalPeerId,
+            "SESSION|" + phase + "|" + Float(SynchronizedElapsedTime) + "|" +
+            EncodeField(trainingPaused ? pauseReason : finishReason));
+    }
+
+    void ApplySessionState(string[] fields)
+    {
+        if (fields.Length != 4 || !TryFloat(fields[2], out synchronizedElapsedTime))
+        {
+            return;
+        }
+        string reason = DecodeField(fields[3]);
+        switch (fields[1])
+        {
+            case "PAUSED":
+                trainingPaused = true;
+                pauseReason = reason;
+                Time.timeScale = 0f;
+                StopAllNetworkSprays();
+                break;
+            case "RUNNING":
+                trainingPaused = false;
+                pauseReason = string.Empty;
+                Time.timeScale = 1f;
+                break;
+            case "FINISHED":
+            case "ABORTED":
+                trainingPaused = false;
+                trainingFinished = true;
+                finishReason = reason;
+                Time.timeScale = 1f;
+                StopAllNetworkSprays();
+                break;
+        }
+    }
+
+    void StopAllNetworkSprays()
+    {
+        for (int i = 0; i < extinguishers.Count; i++)
+        {
+            string ownerId = extinguishers[i].OwnerId;
+            if (!string.IsNullOrEmpty(ownerId))
+            {
+                GetExtinguisherController(ownerId)?.StopNetworkSpray();
+            }
         }
     }
 
