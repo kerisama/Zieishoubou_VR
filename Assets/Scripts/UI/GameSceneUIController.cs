@@ -55,6 +55,7 @@ public sealed class GameSceneUIController : MonoBehaviour
     TMP_Text timeDisplayText;
     TMP_Text resultTitleText;
     Button titleButton;
+    Button replayButton;
     Button reconContinueButton;
     Button reconAbortButton;
     RectTransform resultDetailsContent;
@@ -225,6 +226,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         ConfigurePracticeTodoLayout();
         ConfigureTrainingTextSize();
         ConfigureResultLayout();
+        ConfigureReplayControl();
         ConfigureResultTextSize();
 
         Canvas canvas = practicePanel.GetComponentInParent<Canvas>(true);
@@ -373,6 +375,7 @@ public sealed class GameSceneUIController : MonoBehaviour
         if (resultDisplayed)
         {
             HideReportingUi();
+            RefreshReplayControl();
             return;
         }
 
@@ -576,6 +579,69 @@ public sealed class GameSceneUIController : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         titleButton.Select();
+        RefreshReplayControl();
+    }
+
+    void ConfigureReplayControl()
+    {
+        if (!GameMultiplayerController.IsActive || titleButton == null)
+        {
+            return;
+        }
+
+        replayButton = Instantiate(titleButton, titleButton.transform.parent);
+        replayButton.gameObject.name = "ReplayButton";
+        replayButton.onClick = new Button.ButtonClickedEvent();
+        replayButton.onClick.AddListener(RequestReplay);
+
+        RectTransform titleRect = titleButton.transform as RectTransform;
+        RectTransform replayRect = replayButton.transform as RectTransform;
+        titleRect.anchorMin = new Vector2(0.12f, 0.035f);
+        titleRect.anchorMax = new Vector2(0.40f, 0.12f);
+        replayRect.anchorMin = new Vector2(0.44f, 0.035f);
+        replayRect.anchorMax = new Vector2(0.88f, 0.12f);
+        titleRect.offsetMin = titleRect.offsetMax = Vector2.zero;
+        replayRect.offsetMin = replayRect.offsetMax = Vector2.zero;
+        RefreshReplayControl();
+    }
+
+    void RequestReplay()
+    {
+        if (GameMultiplayerController.TryRequestReplay())
+        {
+            RefreshReplayControl();
+        }
+    }
+
+    void RefreshReplayControl()
+    {
+        if (replayButton == null || !GameMultiplayerController.IsActive)
+        {
+            return;
+        }
+
+        GameMultiplayerController network = GameMultiplayerController.Instance;
+        TMP_Text label = replayButton.GetComponentInChildren<TMP_Text>(true);
+        if (network.IsHost)
+        {
+            replayButton.interactable = false;
+            if (label != null)
+            {
+                label.text = "再訓練の同意 " + network.ReplayReadyCount + "/" + network.ParticipantCount;
+            }
+            return;
+        }
+
+        replayButton.interactable = !network.IsLocalReplayReady;
+        if (label != null)
+        {
+            label.text = network.IsLocalReplayReady
+                ? "同意済み（全員の回答待ち）"
+                : "同じメンバーでもう一度訓練する";
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 18f;
+            label.fontSizeMax = 34f;
+        }
     }
 
     void PauseForResult()
@@ -830,6 +896,18 @@ public sealed class GameSceneUIController : MonoBehaviour
     {
         if (spectating)
         {
+            return;
+        }
+
+        if (GameMultiplayerController.IsActive &&
+            !GameMultiplayerController.Instance.IsHost)
+        {
+            // VR参加者は他プレイヤーの視点へ切り替えない。出口到達時の自分の
+            // HMD視点を保ったまま操作だけを止め、全員の終了を待つ。
+            spectating = true;
+            SuspendSpectatorPlayerControls();
+            HideReportingUi();
+            RefreshPracticeDisplay();
             return;
         }
 

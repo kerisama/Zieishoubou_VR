@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
+using UnityEditor.XR.Management;
 using UnityEngine;
+using UnityEngine.XR.Management;
 
 public static class MultiplayerDebugBuild
 {
@@ -30,18 +32,42 @@ public static class MultiplayerDebugBuild
             options = BuildOptions.Development | BuildOptions.AllowDebugging
         };
 
-        Debug.Log("[LAN_BUILD_DEBUG] BUILD_BEGIN output=" + outputPath);
-        BuildReport report = BuildPipeline.BuildPlayer(options);
-        BuildSummary summary = report.summary;
-        Debug.Log("[LAN_BUILD_DEBUG] BUILD_RESULT result=" + summary.result +
-                  " errors=" + summary.totalErrors +
-                  " warnings=" + summary.totalWarnings +
-                  " size=" + summary.totalSize);
-        if (summary.result != BuildResult.Succeeded)
+        XRGeneralSettings standaloneXr =
+            XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(
+                BuildTargetGroup.Standalone);
+        bool restoreXrInitialization = standaloneXr != null && standaloneXr.InitManagerOnStart;
+
+        try
         {
-            throw new InvalidOperationException(
-                "Multiplayer debug build failed: " + summary.result +
-                " (errors=" + summary.totalErrors + ")");
+            if (standaloneXr != null)
+            {
+                standaloneXr.InitManagerOnStart = false;
+                EditorUtility.SetDirty(standaloneXr);
+                AssetDatabase.SaveAssets();
+            }
+
+            Debug.Log("[LAN_BUILD_DEBUG] BUILD_BEGIN output=" + outputPath);
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            BuildSummary summary = report.summary;
+            Debug.Log("[LAN_BUILD_DEBUG] BUILD_RESULT result=" + summary.result +
+                      " errors=" + summary.totalErrors +
+                      " warnings=" + summary.totalWarnings +
+                      " size=" + summary.totalSize);
+            if (summary.result != BuildResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    "Multiplayer debug build failed: " + summary.result +
+                    " (errors=" + summary.totalErrors + ")");
+            }
+        }
+        finally
+        {
+            if (standaloneXr != null)
+            {
+                standaloneXr.InitManagerOnStart = restoreXrInitialization;
+                EditorUtility.SetDirty(standaloneXr);
+                AssetDatabase.SaveAssets();
+            }
         }
     }
 

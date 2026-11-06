@@ -30,6 +30,8 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     const string ReadyStateMessage = "READY_STATE";
     const string LoadGameMessage = "LOAD_GAME";
     const string ScenarioStateMessage = "SCENARIO_STATE";
+    const string SessionSettingsStateMessage = "SESSION_SETTINGS_STATE";
+    const string ReplayLobbyMessage = "REPLAY_LOBBY";
     const string GameCommandMessage = "GAME_COMMAND";
     const string GameStateMessage = "GAME_STATE";
     const string HeartbeatMessage = "HEARTBEAT";
@@ -50,6 +52,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
 
     LanRoomService roomService;
     bool gameLoadIssued;
+    bool replayLobby;
     float nextHeartbeatTime;
 
     public static LanMultiplayerSession Instance
@@ -79,6 +82,29 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     public string HostPeerId => roomService != null ? roomService.HostPeerId : string.Empty;
     public bool IsLocalReady => readyMembers.Contains(LocalPeerId);
     public bool IsGameLoadIssued => gameLoadIssued;
+    public bool IsReplayLobby => replayLobby;
+    public bool CanStartGame
+    {
+        get
+        {
+            if (!IsHost || !IsSessionActive || gameLoadIssued || members.Count == 0 ||
+                members.Count != TrainingSessionSettings.MaximumPlayers)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < members.Count; i++)
+            {
+                string id = members[i].Id;
+                if (GetRole(id) == TitleSceneController.TrainingRole.None ||
+                    !readyMembers.Contains(id))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
     public string CurrentCommandId { get; private set; } = string.Empty;
 
     public TitleSceneController.TrainingRole LocalRole => GetRole(LocalPeerId);
@@ -88,6 +114,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     public event Action ReadyStateChanged;
     public event Action<string> RoleRequestRejected;
     public event Action GameSceneRequested;
+    public event Action ReplayLobbyRequested;
     public event Action<string> SessionDisconnected;
     public event Action<string, string> GameCommandReceived;
     public event Action<string, string> GameStateReceived;
@@ -252,6 +279,33 @@ public sealed class LanMultiplayerSession : MonoBehaviour
             GameStateMessage + "|" + EncodeField(sourceMemberId) + "|" + EncodeField(state));
     }
 
+    /// <summary>PC管理者の操作で、準備済みの全VR端末へゲーム開始を指示する。</summary>
+    public bool RequestGameStart()
+    {
+        return TryIssueGameLoad();
+    }
+
+    /// <summary>全VR端末の再訓練同意後、接続を維持したまま次の設定画面へ戻す。</summary>
+    public bool BeginReplayLobby()
+    {
+        if (!IsHost || !IsSessionActive || !gameLoadIssued)
+        {
+            return false;
+        }
+
+        if (!roomService.BroadcastSessionMessage(LocalPeerId, ReplayLobbyMessage))
+        {
+            return false;
+        }
+
+        ResetForReplayLobby();
+        BroadcastMemberState();
+        BroadcastRoleState();
+        BroadcastReadyState();
+        ReplayLobbyRequested?.Invoke();
+        return true;
+    }
+
     public void StopSession()
     {
         roomService?.Stop();
@@ -290,7 +344,6 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         BroadcastMemberState();
         BroadcastRoleState();
         BroadcastReadyState();
-        TryIssueGameLoad();
     }
 
     void HandleMemberDisconnected(string memberId)
@@ -310,7 +363,6 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         BroadcastMemberState();
         BroadcastRoleState();
         BroadcastReadyState();
-        TryIssueGameLoad();
     }
 
     void HandleConnectionLost()
@@ -438,6 +490,19 @@ public sealed class LanMultiplayerSession : MonoBehaviour
                 }
                 break;
 
+            case SessionSettingsStateMessage:
+                if (fields.Length == 2 &&
+                    !TrainingSessionSettings.TryApplyNetworkPayload(DecodeField(fields[1])))
+                {
+                    Debug.LogError("LanMultiplayerSession: Hostから受信した訓練設定が正しくありません。", this);
+                }
+                break;
+
+            case ReplayLobbyMessage:
+                ResetForReplayLobby();
+                ReplayLobbyRequested?.Invoke();
+                break;
+
             case GameStateMessage:
                 if (fields.Length == 3 && gameLoadIssued)
                 {
@@ -507,24 +572,13 @@ public sealed class LanMultiplayerSession : MonoBehaviour
 
         BroadcastReadyState();
         ReadyStateChanged?.Invoke();
-        TryIssueGameLoad();
     }
 
-    void TryIssueGameLoad()
+    bool TryIssueGameLoad()
     {
-        if (!IsHost || !IsSessionActive || gameLoadIssued || members.Count != 3)
+        if (!CanStartGame)
         {
-            return;
-        }
-
-        for (int i = 0; i < members.Count; i++)
-        {
-            string id = members[i].Id;
-            if (GetRole(id) == TitleSceneController.TrainingRole.None ||
-                !readyMembers.Contains(id))
-            {
-                return;
-            }
+            return false;
         }
 
         string scenarioPayload = ScenarioRuntimeState.CreateNetworkPayload();
@@ -534,12 +588,23 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         if (!scenarioSent)
         {
             Debug.LogError("LanMultiplayerSession: シナリオを全参加者へ送信できませんでした。", this);
-            return;
+            return false;
+        }
+
+        string settingsPayload = TrainingSessionSettings.CreateNetworkPayload();
+        if (!roomService.BroadcastSessionMessage(
+                LocalPeerId,
+                SessionSettingsStateMessage + "|" + EncodeField(settingsPayload)))
+        {
+            Debug.LogError("LanMultiplayerSession: 訓練設定を全参加者へ送信できませんでした。", this);
+            return false;
         }
 
         gameLoadIssued = true;
+        replayLobby = false;
         roomService.BroadcastSessionMessage(LocalPeerId, LoadGameMessage);
         GameSceneRequested?.Invoke();
+        return true;
     }
 
     void RefreshMembersFromHostService()
@@ -767,6 +832,20 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         nextHeartbeatTime = 0f;
         CurrentCommandId = string.Empty;
         gameLoadIssued = false;
+        replayLobby = false;
+    }
+
+    void ResetForReplayLobby()
+    {
+        roles.Clear();
+        readyMembers.Clear();
+        processedCommands.Clear();
+        timedOutMembers.Clear();
+        CurrentCommandId = string.Empty;
+        gameLoadIssued = false;
+        replayLobby = true;
+        RoleAssignmentsChanged?.Invoke();
+        ReadyStateChanged?.Invoke();
     }
 
     static void RemoveUnknownKeys<T>(Dictionary<string, T> dictionary, HashSet<string> validIds)

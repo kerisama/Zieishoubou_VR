@@ -268,6 +268,7 @@ internal sealed class LanRoomService : IDisposable
     string localPeerId = string.Empty;
     string hostPeerId = string.Empty;
     string localDisplayName = string.Empty;
+    int hostedCapacity = MaxMembers;
 
     TcpListener hostListener;
     UdpClient discoveryClient;
@@ -345,6 +346,17 @@ internal sealed class LanRoomService : IDisposable
             lock (stateGate)
             {
                 return hostedRoomName;
+            }
+        }
+    }
+
+    public int HostedCapacity
+    {
+        get
+        {
+            lock (stateGate)
+            {
+                return hostedCapacity;
             }
         }
     }
@@ -434,8 +446,14 @@ internal sealed class LanRoomService : IDisposable
 
     public bool StartHost(string roomName, string displayName, out string error)
     {
+        return StartHost(roomName, displayName, MaxMembers, out error);
+    }
+
+    public bool StartHost(string roomName, string displayName, int capacity, out string error)
+    {
         error = string.Empty;
         Stop();
+        capacity = Math.Max(1, Math.Min(MaxMembers, capacity));
 
         TcpListener listener = null;
         try
@@ -476,6 +494,7 @@ internal sealed class LanRoomService : IDisposable
             localPeerId = hostId;
             hostPeerId = hostId;
             localDisplayName = normalizedDisplayName;
+            hostedCapacity = capacity;
             hostListener = listener;
         }
 
@@ -586,9 +605,9 @@ internal sealed class LanRoomService : IDisposable
                 error = "開始できるHostルームがありません。";
                 return false;
             }
-            if (hostPeers.Count != MaxMembers)
+            if (hostPeers.Count != hostedCapacity)
             {
-                error = "標準訓練にはQuest 3台の接続が必要です（現在" +
+                error = "訓練にはQuest " + hostedCapacity + "台の接続が必要です（現在" +
                         hostPeers.Count + "台）。";
                 return false;
             }
@@ -784,6 +803,7 @@ internal sealed class LanRoomService : IDisposable
             localPeerId = string.Empty;
             hostPeerId = string.Empty;
             localDisplayName = string.Empty;
+            hostedCapacity = MaxMembers;
             discoveredRooms.Clear();
         }
 
@@ -905,7 +925,7 @@ internal sealed class LanRoomService : IDisposable
                     {
                         rejection = "この部屋は募集を終了しました。";
                     }
-                    else if (hostPeers.Count >= MaxMembers)
+                    else if (hostPeers.Count >= hostedCapacity)
                     {
                         rejection = "この部屋は満員です。";
                     }
@@ -1034,7 +1054,7 @@ internal sealed class LanRoomService : IDisposable
                     Encode(roomName),
                     tcpPort.ToString(),
                     memberCount.ToString(),
-                    MaxMembers.ToString(),
+                    HostedCapacity.ToString(),
                     "OPEN");
                 byte[] payload = Encoding.UTF8.GetBytes(advertisement);
                 TrySendDatagram(sender, payload, IPAddress.Broadcast);
@@ -1112,7 +1132,7 @@ internal sealed class LanRoomService : IDisposable
         // 満員の部屋も一覧へ残し、参加不可であることをUI側で表示する。
         // LastSeenUtcを更新し続けるため、3/3になった部屋が切断したように消えない。
         if (fields[8] != "OPEN" || port <= 0 || capacity <= 0 ||
-            memberCount <= 0 || memberCount > capacity)
+            memberCount < 0 || memberCount > capacity)
         {
             return false;
         }

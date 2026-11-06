@@ -83,6 +83,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         new Dictionary<GameObject, string>();
     readonly HashSet<string> leadingMembers = new HashSet<string>();
     readonly HashSet<string> exitedMembers = new HashSet<string>();
+    readonly HashSet<string> replayReadyMembers = new HashSet<string>();
     readonly List<Transform> exits = new List<Transform>();
 
     LanMultiplayerSession session;
@@ -116,6 +117,9 @@ public sealed class GameMultiplayerController : MonoBehaviour
     public string PauseReason => pauseReason;
     public string FinishReason => finishReason;
     public bool IsReportCompleted => reportCompleted;
+    public int ReplayReadyCount => replayReadyMembers.Count;
+    public int ParticipantCount => session != null ? session.GetMembers().Count : 0;
+    public bool IsLocalReplayReady => session != null && replayReadyMembers.Contains(session.LocalPeerId);
     public float SynchronizedElapsedTime => IsHost
         ? Mathf.Max(0f, Time.unscaledTime - hostStartedAt - accumulatedPausedTime -
             (trainingPaused ? Time.unscaledTime - pauseStartedAt : 0f))
@@ -214,6 +218,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         session.RoleAssignmentsChanged += RefreshRemotePlayerAppearance;
         session.SessionDisconnected += HandleSessionDisconnected;
         session.ParticipantDisconnected += HandleParticipantDisconnected;
+        session.ReplayLobbyRequested += HandleReplayLobbyRequested;
 
         if (!session.IsHost)
         {
@@ -233,7 +238,10 @@ public sealed class GameMultiplayerController : MonoBehaviour
         if (session.IsHost)
         {
             ConfigureDedicatedServerObserver();
-            DedicatedServerMonitor.Ensure(this);
+            if (GetComponent<DedicatedServerMonitor>() == null)
+            {
+                gameObject.AddComponent<DedicatedServerMonitor>();
+            }
             OnlineSessionRecorder.Ensure(this);
             for (int i = 0; i < extinguishers.Count; i++)
             {
@@ -258,6 +266,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
             session.RoleAssignmentsChanged -= RefreshRemotePlayerAppearance;
             session.SessionDisconnected -= HandleSessionDisconnected;
             session.ParticipantDisconnected -= HandleParticipantDisconnected;
+            session.ReplayLobbyRequested -= HandleReplayLobbyRequested;
         }
 
         if (instance == this)
@@ -288,6 +297,11 @@ public sealed class GameMultiplayerController : MonoBehaviour
 
         if (session.IsHost)
         {
+            if (!trainingFinished && !trainingPaused &&
+                SynchronizedElapsedTime >= TrainingSessionSettings.MaximumTrainingSeconds)
+            {
+                FinishFromAdministrator("MaximumTrainingTimeReached", false);
+            }
             if (now >= nextWorldSendTime)
             {
                 BroadcastWorldSnapshot();
@@ -539,6 +553,19 @@ public sealed class GameMultiplayerController : MonoBehaviour
         return true;
     }
 
+    public static bool TryRequestReplay()
+    {
+        if (!IsActive || !instance.trainingFinished || instance.session.IsHost)
+        {
+            return false;
+        }
+        if (instance.replayReadyMembers.Contains(instance.session.LocalPeerId))
+        {
+            return true;
+        }
+        return instance.session.SendGameCommand("REPLAY_READY");
+    }
+
     void HandleGameCommand(string senderId, string command)
     {
         if (!session.IsHost || string.IsNullOrEmpty(senderId) || string.IsNullOrEmpty(command))
@@ -550,7 +577,8 @@ public sealed class GameMultiplayerController : MonoBehaviour
         {
             return;
         }
-        if (trainingPaused || (trainingFinished && fields[0] != "RETURN_TITLE"))
+        if (trainingPaused || (trainingFinished && fields[0] != "RETURN_TITLE" &&
+                               fields[0] != "REPLAY_READY"))
         {
             return;
         }
@@ -602,6 +630,16 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 if (trainingFinished)
                 {
                     IssueReturnToTitle();
+                }
+                break;
+            case "REPLAY_READY":
+                if (trainingFinished && replayReadyMembers.Add(senderId))
+                {
+                    BroadcastReplayState();
+                    if (replayReadyMembers.Count >= session.GetMembers().Count)
+                    {
+                        session.BeginReplayLobby();
+                    }
                 }
                 break;
         }
@@ -658,6 +696,9 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 break;
             case "SESSION":
                 ApplySessionState(fields);
+                break;
+            case "REPLAY_STATE":
+                ApplyReplayState(fields);
                 break;
         }
     }
@@ -1542,6 +1583,29 @@ public sealed class GameMultiplayerController : MonoBehaviour
         session.BroadcastGameState(session.LocalPeerId, builder.ToString());
     }
 
+    void BroadcastReplayState()
+    {
+        var builder = new StringBuilder("REPLAY_STATE");
+        foreach (string id in replayReadyMembers)
+        {
+            builder.Append('|').Append(EncodeField(id));
+        }
+        session.BroadcastGameState(session.LocalPeerId, builder.ToString());
+    }
+
+    void ApplyReplayState(string[] fields)
+    {
+        replayReadyMembers.Clear();
+        for (int i = 1; i < fields.Length; i++)
+        {
+            string id = DecodeField(fields[i]);
+            if (!string.IsNullOrEmpty(id))
+            {
+                replayReadyMembers.Add(id);
+            }
+        }
+    }
+
     void ApplyExitState(string[] fields)
     {
         if (fields.Length < 2)
@@ -1951,6 +2015,24 @@ public sealed class GameMultiplayerController : MonoBehaviour
         {
             command.enabled = false;
         }
+        foreach (PlayerMovement movement in localPlayer.GetComponentsInChildren<PlayerMovement>(true))
+        {
+            movement.enabled = false;
+        }
+        foreach (MouseLook look in localPlayer.GetComponentsInChildren<MouseLook>(true))
+        {
+            look.enabled = false;
+        }
+    }
+
+    public Transform GetObservedMember(string memberId)
+    {
+        return GetMemberTransform(memberId);
+    }
+
+    public Camera GetObserverCamera()
+    {
+        return localPlayer != null ? localPlayer.GetComponentInChildren<Camera>(true) : Camera.main;
     }
 
     void HandleParticipantDisconnected(string memberId)
@@ -2080,6 +2162,11 @@ public sealed class GameMultiplayerController : MonoBehaviour
             Debug.LogWarning("GameMultiplayerController: " + reason, this);
             LoadTitleScene();
         }
+    }
+
+    void HandleReplayLobbyRequested()
+    {
+        LoadTitleScene();
     }
 
     void IssueReturnToTitle()

@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// Windows管理PC専用の訓練監視オーバーレイ。PCは参加者として扱わず、
-/// サーバー時計、接続者、役割、停止／再開／終了を管理する。
+/// 全体／参加者視点、サーバー時計、接続者、停止／再開／終了を管理する。
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class DedicatedServerMonitor : MonoBehaviour
@@ -12,20 +12,10 @@ public sealed class DedicatedServerMonitor : MonoBehaviour
     GameMultiplayerController controller;
     Vector2 scroll;
     bool visible = true;
-
-    public static void Ensure(GameMultiplayerController owner)
-    {
-        if (owner == null || !owner.IsHost)
-        {
-            return;
-        }
-        DedicatedServerMonitor monitor = owner.GetComponent<DedicatedServerMonitor>();
-        if (monitor == null)
-        {
-            monitor = owner.gameObject.AddComponent<DedicatedServerMonitor>();
-        }
-        monitor.controller = owner;
-    }
+    Camera observerCamera;
+    string observedMemberId = string.Empty;
+    Vector3 overviewPosition;
+    Quaternion overviewRotation;
 
     void Update()
     {
@@ -33,6 +23,42 @@ public sealed class DedicatedServerMonitor : MonoBehaviour
         {
             visible = !visible;
         }
+    }
+
+    void Start()
+    {
+        if (controller == null)
+        {
+            controller = FindAnyObjectByType<GameMultiplayerController>();
+        }
+        PrepareObserverCamera();
+    }
+
+    void LateUpdate()
+    {
+        if (observerCamera == null)
+        {
+            PrepareObserverCamera();
+        }
+        if (observerCamera == null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(observedMemberId))
+        {
+            observerCamera.transform.SetPositionAndRotation(overviewPosition, overviewRotation);
+            return;
+        }
+
+        Transform target = controller.GetObservedMember(observedMemberId);
+        if (target == null)
+        {
+            observedMemberId = string.Empty;
+            return;
+        }
+        observerCamera.transform.position = target.position + Vector3.up * 1.65f;
+        observerCamera.transform.rotation = target.rotation;
     }
 
     void OnGUI()
@@ -48,6 +74,8 @@ public sealed class DedicatedServerMonitor : MonoBehaviour
         scroll = GUILayout.BeginScrollView(scroll);
         GUILayout.Label("PC管理サーバー（F9で表示切替）");
         GUILayout.Label("訓練時間: " + FormatTime(controller.SynchronizedElapsedTime));
+        GUILayout.Label("マップ: " + TrainingSessionSettings.MapName +
+                        " / 制限時間: " + TrainingSessionSettings.MaximumTrainingMinutes + "分");
         string phase = controller.IsTrainingFinished
             ? "終了: " + controller.FinishReason
             : controller.IsTrainingPaused
@@ -58,14 +86,28 @@ public sealed class DedicatedServerMonitor : MonoBehaviour
         LanMultiplayerSession session = LanMultiplayerSession.Instance;
         List<LanMultiplayerSession.SessionMember> members = session.GetMembers();
         GUILayout.Space(8f);
-        GUILayout.Label("Quest参加者 " + members.Count + "/3");
+        GUILayout.Label("VR参加者 " + members.Count + "/" + TrainingSessionSettings.MaximumPlayers);
+        if (GUILayout.Button("マップ全体", GUILayout.Height(32f)))
+        {
+            observedMemberId = string.Empty;
+        }
         for (int i = 0; i < members.Count; i++)
         {
             LanMultiplayerSession.SessionMember member = members[i];
             GUILayout.BeginVertical(GUI.skin.box);
             GUILayout.Label(member.DisplayName + "  [" + member.Id + "]");
             GUILayout.Label("役割: " + RoleName(session.GetRole(member.Id)) + " / 接続中");
+            if (GUILayout.Button("このプレイヤーの視点を見る", GUILayout.Height(30f)))
+            {
+                observedMemberId = member.Id;
+            }
             GUILayout.EndVertical();
+        }
+
+        if (controller.IsTrainingFinished)
+        {
+            GUILayout.Label(
+                "再訓練の同意: " + controller.ReplayReadyCount + "/" + controller.ParticipantCount);
         }
 
         GUILayout.Space(8f);
@@ -81,6 +123,45 @@ public sealed class DedicatedServerMonitor : MonoBehaviour
         GUILayout.EndHorizontal();
         GUILayout.EndScrollView();
         GUILayout.EndArea();
+    }
+
+    void PrepareObserverCamera()
+    {
+        observerCamera = controller != null ? controller.GetObserverCamera() : null;
+        if (observerCamera == null)
+        {
+            return;
+        }
+
+        observerCamera.transform.SetParent(null, true);
+        observerCamera.enabled = true;
+
+        Renderer[] renderers = FindObjectsByType<Renderer>(FindObjectsInactive.Exclude);
+        bool hasBounds = false;
+        Bounds bounds = default;
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer renderer = renderers[i];
+            if (renderer == null || !renderer.enabled || renderer is LineRenderer)
+            {
+                continue;
+            }
+            if (!hasBounds)
+            {
+                bounds = renderer.bounds;
+                hasBounds = true;
+            }
+            else
+            {
+                bounds.Encapsulate(renderer.bounds);
+            }
+        }
+
+        Vector3 center = hasBounds ? bounds.center : Vector3.zero;
+        float height = hasBounds ? Mathf.Max(18f, bounds.extents.magnitude * 1.5f) : 30f;
+        overviewPosition = center + Vector3.up * height;
+        overviewRotation = Quaternion.Euler(90f, 0f, 0f);
+        observerCamera.transform.SetPositionAndRotation(overviewPosition, overviewRotation);
     }
 
     static string FormatTime(float seconds)

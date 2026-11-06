@@ -10,6 +10,75 @@ using UnityEngine.UI;
 using UnityEditor;
 #endif
 
+/// <summary>PC管理画面で選択した訓練条件を、シーン遷移とLAN同期を越えて保持する。</summary>
+public static class TrainingSessionSettings
+{
+    [System.Serializable]
+    sealed class Payload
+    {
+        public string mapName;
+        public int maximumTrainingMinutes;
+        public int maximumPlayers;
+    }
+
+    public const string DefaultMapName = "スーパーマーケット";
+    public const int MinimumPlayers = 1;
+    public const int MaximumPlayersLimit = 3;
+
+    public static string MapName { get; private set; } = DefaultMapName;
+    public static int MaximumTrainingMinutes { get; private set; } = 15;
+    public static int MaximumPlayers { get; private set; } = 3;
+    public static float MaximumTrainingSeconds => MaximumTrainingMinutes * 60f;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void Reset()
+    {
+        MapName = DefaultMapName;
+        MaximumTrainingMinutes = 15;
+        MaximumPlayers = 3;
+    }
+
+    public static void Configure(string mapName, int maximumTrainingMinutes, int maximumPlayers)
+    {
+        MapName = string.IsNullOrWhiteSpace(mapName) ? DefaultMapName : mapName.Trim();
+        MaximumTrainingMinutes = Mathf.Clamp(maximumTrainingMinutes, 1, 120);
+        MaximumPlayers = Mathf.Clamp(maximumPlayers, MinimumPlayers, MaximumPlayersLimit);
+    }
+
+    public static string CreateNetworkPayload()
+    {
+        return JsonUtility.ToJson(new Payload
+        {
+            mapName = MapName,
+            maximumTrainingMinutes = MaximumTrainingMinutes,
+            maximumPlayers = MaximumPlayers
+        });
+    }
+
+    public static bool TryApplyNetworkPayload(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+
+        try
+        {
+            Payload payload = JsonUtility.FromJson<Payload>(json);
+            if (payload == null)
+            {
+                return false;
+            }
+            Configure(payload.mapName, payload.maximumTrainingMinutes, payload.maximumPlayers);
+            return true;
+        }
+        catch (System.ArgumentException)
+        {
+            return false;
+        }
+    }
+}
+
 /// <summary>
 /// Titleシーンのモード選択、LANルーム待機、役割説明の画面遷移を管理する。
 /// シーン上の既存UIはオブジェクト名で接続し、不足する画面は既存パネルを複製して構築する。
@@ -88,6 +157,7 @@ public sealed class TitleSceneController : MonoBehaviour
     public GameObject SlaveRoom => slaveRoom;
     public GameObject RoleSelect => roleSelect;
     public GameObject RoleInfo => roleInfo;
+    public GameObject ServerSetup => serverSetup;
     public TMP_Text RoleTitleText => roleTitleText;
     public TMP_Text ActionText => actionText;
     public TMP_Text LoadedScenarioText => loadedScenarioText;
@@ -99,6 +169,7 @@ public sealed class TitleSceneController : MonoBehaviour
     GameObject slaveRoom;
     GameObject roleSelect;
     GameObject roleInfo;
+    GameObject serverSetup;
     TMP_Text roleTitleText;
     TMP_Text actionText;
     TMP_Text roleSelectHeadingText;
@@ -128,6 +199,14 @@ public sealed class TitleSceneController : MonoBehaviour
     Button roleSelectReturnButton;
     Button returnButton;
     Button roleStartButton;
+    Button serverScenarioButton;
+    Button serverMapButton;
+    Button serverTimeButton;
+    Button serverPlayersButton;
+    Button serverScenarioBuildButton;
+    Button serverPublishButton;
+    Button serverQuitButton;
+    TMP_Text serverStatusText;
 
     TMP_Text hostMembersText;
     readonly List<Button> slaveRoomButtons = new List<Button>();
@@ -142,6 +221,20 @@ public sealed class TitleSceneController : MonoBehaviour
     string slaveStatus = string.Empty;
     string joinedRoomName = string.Empty;
     bool initialized;
+
+    static readonly int[] TrainingMinuteChoices = { 5, 10, 15, 20, 30, 45, 60 };
+
+    public static bool IsPcServerBuild
+    {
+        get
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return false;
+#else
+            return true;
+#endif
+        }
+    }
 
     static string titleLoadedScenarioPath = string.Empty;
 
@@ -282,6 +375,15 @@ public sealed class TitleSceneController : MonoBehaviour
         // TitlePanel内のColumnが非アクティブで保存されていても表示できるようにする。
         titleStartButton.transform.parent.gameObject.SetActive(true);
         CreateOrConnectLoadedScenarioText();
+        if (!IsPcServerBuild)
+        {
+            reconButton.gameObject.SetActive(false);
+            scenarioBuildButton.gameObject.SetActive(false);
+            if (scenarioLoadButton != null)
+            {
+                scenarioLoadButton.gameObject.SetActive(false);
+            }
+        }
 
         roleSelectReturnButton = FindButton(roleSelect.transform, "Return");
         if (roleSelectReturnButton == null)
@@ -295,12 +397,16 @@ public sealed class TitleSceneController : MonoBehaviour
         }
 
         CreateOrConnectMultiplayerPanels(canvasTransform);
+        CreateOrConnectServerSetup(canvasTransform);
         CreateOrConnectRoleInfo(canvasTransform);
-        if (multiPlay == null || hostRoom == null || slaveRoom == null ||
+        if (multiPlay == null || hostRoom == null || slaveRoom == null || serverSetup == null ||
             hostButton == null || slaveButton == null || multiPlayReturnButton == null ||
             hostStartButton == null || hostMembersText == null || hostRoomReturnButton == null ||
             slaveRoomTemplateButton == null || slaveRefreshButton == null || slaveRoomReturnButton == null ||
             roleInfo == null || roleTitleText == null || actionText == null ||
+            serverScenarioButton == null || serverMapButton == null || serverTimeButton == null ||
+            serverPlayersButton == null || serverScenarioBuildButton == null ||
+            serverPublishButton == null || serverQuitButton == null || serverStatusText == null ||
             roleSelectReturnButton == null || returnButton == null || roleStartButton == null)
         {
             Debug.LogError("TitleSceneController: 画面遷移に必要なUIを構築できませんでした。", this);
@@ -322,10 +428,31 @@ public sealed class TitleSceneController : MonoBehaviour
         multiplayerSession.ReadyStateChanged += HandleReadyStateChanged;
         multiplayerSession.RoleRequestRejected += HandleRoleRequestRejected;
         multiplayerSession.GameSceneRequested += HandleSynchronizedGameStart;
+        multiplayerSession.ReplayLobbyRequested += HandleReplayLobbyRequested;
 
         ConnectButtons();
         initialized = true;
-        ShowTitle();
+        if (multiplayerSession.IsReplayLobby && multiplayerSession.IsSessionActive)
+        {
+            if (IsPcServerBuild && multiplayerSession.IsHost)
+            {
+                ShowServerSetup(true);
+            }
+            else
+            {
+                SelectedMultiplayerRole = MultiplayerRole.Slave;
+                roleSelectOrigin = RoleSelectOrigin.Slave;
+                ShowRoleSelect();
+            }
+        }
+        else if (IsPcServerBuild)
+        {
+            ShowServerSetup();
+        }
+        else
+        {
+            ShowTitle();
+        }
     }
 
     void ConnectButtons()
@@ -355,9 +482,9 @@ public sealed class TitleSceneController : MonoBehaviour
         SetButtonAction(multiPlayReturnButton, ShowModeSelect);
 
         SetButtonAction(hostStartButton, StartWithCurrentMembers);
-        SetButtonAction(hostRoomReturnButton, ShowMultiPlay);
+        SetButtonAction(hostRoomReturnButton, CancelPublishedServer);
         SetButtonAction(slaveRefreshButton, RefreshRooms);
-        SetButtonAction(slaveRoomReturnButton, ShowMultiPlay);
+        SetButtonAction(slaveRoomReturnButton, ShowModeSelect);
 
         SetButtonAction(reportButton, SelectReport);
         SetButtonAction(firemanButton, SelectFireman);
@@ -365,6 +492,14 @@ public sealed class TitleSceneController : MonoBehaviour
         SetButtonAction(roleSelectReturnButton, ReturnFromRoleSelect);
         SetButtonAction(returnButton, ReturnToRoleSelect);
         SetButtonAction(roleStartButton, StartTraining);
+
+        SetButtonAction(serverScenarioButton, LoadScenarioForServer);
+        SetButtonAction(serverMapButton, RefreshServerSetup);
+        SetButtonAction(serverTimeButton, CycleMaximumTrainingTime);
+        SetButtonAction(serverPlayersButton, CycleMaximumPlayers);
+        SetButtonAction(serverScenarioBuildButton, OpenScenarioBuild);
+        SetButtonAction(serverPublishButton, PublishServer);
+        SetButtonAction(serverQuitButton, QuitGame);
     }
 
     void Update()
@@ -396,6 +531,7 @@ public sealed class TitleSceneController : MonoBehaviour
             multiplayerSession.ReadyStateChanged -= HandleReadyStateChanged;
             multiplayerSession.RoleRequestRejected -= HandleRoleRequestRejected;
             multiplayerSession.GameSceneRequested -= HandleSynchronizedGameStart;
+            multiplayerSession.ReplayLobbyRequested -= HandleReplayLobbyRequested;
         }
         lanRoom = null;
         multiplayerSession = null;
@@ -403,6 +539,12 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public void ShowTitle()
     {
+        if (IsPcServerBuild)
+        {
+            ShowServerSetup(multiplayerSession != null && multiplayerSession.IsReplayLobby);
+            return;
+        }
+
         multiplayerSession?.StopSession();
         SelectedRole = TrainingRole.None;
         SelectedGameMode = GameMode.None;
@@ -432,14 +574,171 @@ public sealed class TitleSceneController : MonoBehaviour
         SelectButton(singleButton);
     }
 
-    public void SelectSingle()
+    public void ShowServerSetup()
     {
-        if (!EnsureTitleScenarioLoaded())
+        ShowServerSetup(false);
+    }
+
+    void ShowServerSetup(bool preservePublishedSession)
+    {
+        if (!preservePublishedSession)
+        {
+            multiplayerSession?.StopSession();
+        }
+        SelectedRole = TrainingRole.None;
+        SelectedGameMode = GameMode.None;
+        SelectedMultiplayerRole = MultiplayerRole.Host;
+        roleSelectOrigin = RoleSelectOrigin.Host;
+        pendingRole = TrainingRole.None;
+        loadingGameScene = false;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        SetOnlyActive(serverSetup);
+        RefreshServerSetup();
+        SelectButton(serverScenarioButton);
+    }
+
+    void LoadScenarioForServer()
+    {
+        if (!ScenarioFileSystem.TryLoadWithDialog(
+                out ScenarioDefinition scenario,
+                out string path,
+                out string error))
+        {
+            if (!string.IsNullOrEmpty(error))
+            {
+                serverStatusText.text = error;
+            }
+            return;
+        }
+
+        ScenarioRuntimeState.SetActive(scenario, path);
+        titleLoadedScenarioPath = path;
+        serverStatusText.text = "シナリオを読み込みました。";
+        RefreshServerSetup();
+    }
+
+    void CycleMaximumTrainingTime()
+    {
+        int current = TrainingSessionSettings.MaximumTrainingMinutes;
+        int next = TrainingMinuteChoices[0];
+        for (int i = 0; i < TrainingMinuteChoices.Length; i++)
+        {
+            if (TrainingMinuteChoices[i] > current)
+            {
+                next = TrainingMinuteChoices[i];
+                break;
+            }
+        }
+        TrainingSessionSettings.Configure(
+            TrainingSessionSettings.MapName,
+            next,
+            TrainingSessionSettings.MaximumPlayers);
+        RefreshServerSetup();
+    }
+
+    void CycleMaximumPlayers()
+    {
+        int next = TrainingSessionSettings.MaximumPlayers >= TrainingSessionSettings.MaximumPlayersLimit
+            ? TrainingSessionSettings.MinimumPlayers
+            : TrainingSessionSettings.MaximumPlayers + 1;
+        TrainingSessionSettings.Configure(
+            TrainingSessionSettings.MapName,
+            TrainingSessionSettings.MaximumTrainingMinutes,
+            next);
+        RefreshServerSetup();
+    }
+
+    void RefreshServerSetup()
+    {
+        if (serverSetup == null)
         {
             return;
         }
 
+        string scenarioName = ScenarioRuntimeState.ActiveScenario != null
+            ? ScenarioRuntimeState.ActiveScenario.scenarioName
+            : "未選択";
+        SetButtonLabel(serverScenarioButton, "シナリオ：" + scenarioName, 30f);
+        SetButtonLabel(serverMapButton, "マップ：" + TrainingSessionSettings.MapName, 30f);
+        SetButtonLabel(
+            serverTimeButton,
+            "最大訓練時間：" + TrainingSessionSettings.MaximumTrainingMinutes + "分",
+            30f);
+        SetButtonLabel(
+            serverPlayersButton,
+            "同時接続人数：" + TrainingSessionSettings.MaximumPlayers + "人",
+            30f);
+
+        bool replayPublished = multiplayerSession != null && multiplayerSession.IsReplayLobby &&
+                               multiplayerSession.IsSessionActive;
+        serverScenarioBuildButton.interactable = !replayPublished;
+        serverPlayersButton.interactable = !replayPublished;
+        SetButtonLabel(serverPublishButton, replayPublished ? "設定を確定" : "サーバー公開", 36f);
+        if (string.IsNullOrWhiteSpace(serverStatusText.text))
+        {
+            serverStatusText.text = replayPublished
+                ? "VRプレイヤーとの接続を維持しています。次の訓練条件を設定してください。"
+                : "訓練条件を設定してサーバーを公開してください。";
+        }
+    }
+
+    void PublishServer()
+    {
+        if (!ScenarioRuntimeState.HasActiveScenario)
+        {
+            serverStatusText.text = "シナリオを選択してください。";
+            SelectButton(serverScenarioButton);
+            return;
+        }
+
+        ResetSlaveWaitingState();
+        SelectedRole = TrainingRole.None;
+        SelectedMultiplayerRole = MultiplayerRole.Host;
+        roleSelectOrigin = RoleSelectOrigin.Host;
+        hostStatus = "VRプレイヤーを待っています。";
+        SetOnlyActive(hostRoom);
+
+        if (multiplayerSession.IsReplayLobby && multiplayerSession.IsSessionActive &&
+            multiplayerSession.IsHost)
+        {
+            hostStatus = "接続を維持しています。VR側のロール選択と準備完了を待っています。";
+            UpdateHostMembers();
+            SelectButton(hostStartButton);
+            return;
+        }
+
+        string roomName = GetLocalPlayerName() + " PC管理サーバー";
+        if (!lanRoom.StartHost(
+                roomName,
+                "PC管理者",
+                TrainingSessionSettings.MaximumPlayers,
+                out string error))
+        {
+            hostStartButton.interactable = false;
+            hostMembersText.text = error + "\n戻るボタンで設定画面へ戻ってください。";
+            SelectButton(hostRoomReturnButton);
+            return;
+        }
+
+        hostStartButton.interactable = false;
+        UpdateHostMembers();
+        SelectButton(hostRoomReturnButton);
+    }
+
+    void CancelPublishedServer()
+    {
         multiplayerSession?.StopSession();
+        serverStatusText.text = string.Empty;
+        ShowServerSetup();
+    }
+
+    public void SelectSingle()
+    {
+        multiplayerSession?.StopSession();
+        // VR単体版はGameシーンに組み込まれた標準シナリオだけを使用する。
+        ScenarioRuntimeState.SetActive(null, string.Empty);
+        titleLoadedScenarioPath = string.Empty;
         SelectedMultiplayerRole = MultiplayerRole.None;
         roleSelectOrigin = RoleSelectOrigin.Single;
         ShowRoleSelect();
@@ -447,6 +746,12 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public void ShowMultiPlay()
     {
+        if (!IsPcServerBuild)
+        {
+            ShowSlaveRoom();
+            return;
+        }
+
         multiplayerSession?.StopSession();
         SelectedRole = TrainingRole.None;
         SelectedMultiplayerRole = MultiplayerRole.None;
@@ -461,31 +766,7 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public void ShowHostRoom()
     {
-        if (!EnsureTitleScenarioLoaded())
-        {
-            return;
-        }
-
-        ResetSlaveWaitingState();
-        SelectedRole = TrainingRole.None;
-        SelectedMultiplayerRole = MultiplayerRole.Host;
-        roleSelectOrigin = RoleSelectOrigin.Host;
-        hostStatus = "参加者を待っています。";
-        SetOnlyActive(hostRoom);
-
-        string playerName = GetLocalPlayerName();
-        string roomName = playerName + " PC管理サーバー";
-        if (!lanRoom.StartHost(roomName, "PC管理者", out string error))
-        {
-            hostStartButton.interactable = false;
-            hostMembersText.text = error + "\n戻るボタンで前の画面へ戻ってください。";
-            SelectButton(hostRoomReturnButton);
-            return;
-        }
-
-        hostStartButton.interactable = false;
-        UpdateHostMembers();
-        SelectButton(hostStartButton);
+        PublishServer();
     }
 
     public void ShowSlaveRoom()
@@ -600,9 +881,19 @@ public sealed class TitleSceneController : MonoBehaviour
 
     public void StartWithCurrentMembers()
     {
-        if (!lanRoom.StartHostedSession(out string error))
+        if (!lanRoom.IsSessionActive)
         {
-            hostStatus = error;
+            if (!lanRoom.StartHostedSession(out string error))
+            {
+                hostStatus = error;
+                UpdateHostMembers();
+            }
+            return;
+        }
+
+        if (!multiplayerSession.RequestGameStart())
+        {
+            hostStatus = "全VRプレイヤーのロール選択と準備完了を待っています。";
             UpdateHostMembers();
         }
     }
@@ -729,7 +1020,7 @@ public sealed class TitleSceneController : MonoBehaviour
             // The Windows PC is a dedicated authority server. It owns no trainee
             // role and waits on this management screen while Quest clients choose
             // roles, load the scenario and report Ready.
-            hostStatus = "Quest側の役割選択と準備完了を待っています。";
+            hostStatus = "VR側のロール選択と準備完了を待っています。";
             hostStartButton.interactable = false;
             SetButtonLabel(hostStartButton, "準備完了待ち", 30f);
             SetOnlyActive(hostRoom);
@@ -747,6 +1038,12 @@ public sealed class TitleSceneController : MonoBehaviour
             return;
         }
 
+        if (multiplayerSession.IsHost)
+        {
+            UpdateHostMembers();
+            return;
+        }
+
         TrainingRole localRole = multiplayerSession.LocalRole;
         UpdateMultiplayerRoleButtons();
         if (pendingRole != TrainingRole.None && localRole == pendingRole)
@@ -759,6 +1056,12 @@ public sealed class TitleSceneController : MonoBehaviour
 
     void HandleReadyStateChanged()
     {
+        if (multiplayerSession != null && multiplayerSession.IsHost)
+        {
+            UpdateHostMembers();
+            return;
+        }
+
         if (roleInfo == null || !roleInfo.activeSelf || multiplayerSession == null)
         {
             return;
@@ -815,6 +1118,23 @@ public sealed class TitleSceneController : MonoBehaviour
         LoadGameScene();
     }
 
+    void HandleReplayLobbyRequested()
+    {
+        if (gameObject.scene.name == TitleSceneName)
+        {
+            if (IsPcServerBuild && multiplayerSession.IsHost)
+            {
+                ShowServerSetup(true);
+            }
+            else
+            {
+                SelectedMultiplayerRole = MultiplayerRole.Slave;
+                roleSelectOrigin = RoleSelectOrigin.Slave;
+                ShowRoleSelect();
+            }
+        }
+    }
+
     void UpdateHostMembers()
     {
         if (hostMembersText == null || lanRoom == null)
@@ -823,11 +1143,12 @@ public sealed class TitleSceneController : MonoBehaviour
         }
 
         List<string> members = lanRoom.GetMembers();
+        int capacity = lanRoom.HostedCapacity;
         string roomName = lanRoom.HostedRoomName;
         var lines = new List<string>
         {
             string.IsNullOrWhiteSpace(roomName) ? "PC管理サーバー" : roomName,
-            "Quest参加者 " + members.Count + "/3"
+            "VR参加者 " + members.Count + "/" + capacity
         };
         for (int i = 0; i < members.Count; i++)
         {
@@ -839,13 +1160,34 @@ public sealed class TitleSceneController : MonoBehaviour
             lines.Add(hostStatus);
         }
         hostMembersText.text = string.Join("\n", lines);
+        if (!lanRoom.IsSessionActive && members.Count == capacity)
+        {
+            if (!lanRoom.StartHostedSession(out string startError))
+            {
+                hostStatus = startError;
+            }
+            else
+            {
+                hostStatus = "接続完了。各VRプレイヤーのロール選択を待っています。";
+            }
+        }
+
         if (!lanRoom.IsSessionActive)
         {
-            hostStartButton.interactable = members.Count == 3;
+            hostStartButton.interactable = false;
             SetButtonLabel(
                 hostStartButton,
-                members.Count == 3 ? "この3名で準備へ進む" : "Quest 3台の接続待ち",
-                members.Count == 3 ? 30f : 28f);
+                "VR端末の接続待ち",
+                28f);
+        }
+        else
+        {
+            bool canStart = multiplayerSession != null && multiplayerSession.CanStartGame;
+            hostStartButton.interactable = canStart;
+            SetButtonLabel(
+                hostStartButton,
+                canStart ? "訓練開始" : "ロール選択・準備完了待ち",
+                canStart ? 36f : 27f);
         }
     }
 
@@ -1113,6 +1455,11 @@ public sealed class TitleSceneController : MonoBehaviour
         {
             roleInfo.SetActive(activePanel == roleInfo);
         }
+
+        if (serverSetup != null)
+        {
+            serverSetup.SetActive(activePanel == serverSetup);
+        }
     }
 
     void CreateOrConnectLoadedScenarioText()
@@ -1313,6 +1660,56 @@ public sealed class TitleSceneController : MonoBehaviour
         multiPlay.SetActive(false);
         hostRoom.SetActive(false);
         slaveRoom.SetActive(false);
+    }
+
+    void CreateOrConnectServerSetup(RectTransform canvasTransform)
+    {
+        serverSetup = GetOrClonePanel(canvasTransform, "ServerSetup");
+        if (serverSetup == null)
+        {
+            return;
+        }
+
+        SetPanelHeading(serverSetup, "サーバー作成");
+        PreparePanelColumn(serverSetup, 920f);
+        Transform column = FindChild(serverSetup.transform, "Column");
+        if (column == null)
+        {
+            return;
+        }
+
+        serverScenarioButton = FindButtonAny(serverSetup.transform, "Scenario", "Single");
+        serverMapButton = FindButtonAny(serverSetup.transform, "Map", "Multi");
+        serverTimeButton = FindButtonAny(serverSetup.transform, "MaximumTime", "Return");
+        ConfigureButton(serverScenarioButton, "Scenario", "シナリオ：未選択", 30f);
+        ConfigureButton(serverMapButton, "Map", "マップ：スーパーマーケット", 30f);
+        ConfigureButton(serverTimeButton, "MaximumTime", "最大訓練時間：15分", 30f);
+
+        serverPlayersButton = CloneButton(
+            serverTimeButton, column, "MaximumPlayers", "同時接続人数：3人");
+        serverScenarioBuildButton = CloneButton(
+            serverTimeButton, column, "ScenarioBuild", "シナリオ作成");
+        serverPublishButton = CloneButton(
+            serverTimeButton, column, "Publish", "サーバー公開");
+        serverQuitButton = CloneButton(serverTimeButton, column, "Quit", "終了");
+
+        TMP_Text textTemplate = FindPanelHeading(serverSetup);
+        if (textTemplate != null)
+        {
+            serverStatusText = Instantiate(textTemplate, column);
+            serverStatusText.gameObject.name = "ServerStatus";
+            serverStatusText.text = string.Empty;
+            serverStatusText.fontSize = 25f;
+            serverStatusText.enableAutoSizing = true;
+            serverStatusText.fontSizeMin = 17f;
+            serverStatusText.fontSizeMax = 25f;
+            serverStatusText.alignment = TextAlignmentOptions.Center;
+            serverStatusText.textWrappingMode = TextWrappingModes.Normal;
+            serverStatusText.raycastTarget = false;
+            serverStatusText.rectTransform.sizeDelta = new Vector2(700f, 70f);
+        }
+
+        serverSetup.SetActive(false);
     }
 
     GameObject GetOrClonePanel(RectTransform canvasTransform, string panelName)
