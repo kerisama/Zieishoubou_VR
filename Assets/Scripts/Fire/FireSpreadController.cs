@@ -55,6 +55,14 @@ public class FireSpreadController : MonoBehaviour
     bool initialized;
     readonly RaycastHit[] ceilingHits = new RaycastHit[32];
 
+    // 当たり判定（静的な MeshCollider）と NavMeshObstacle は、Transform を書き換えるたびに
+    // 物理エンジン側の更新が走る。毎フレーム同じ値を書かないよう、最後に反映した値を覚えておく。
+    bool hazardTransformApplied;
+    Vector3 appliedHazardCenter;
+    Vector3 appliedHazardScale;
+    float appliedParticleRadius = float.NaN;
+    float appliedParticleHeight = float.NaN;
+
     void Awake()
     {
         InitializeState(true);
@@ -281,15 +289,21 @@ public class FireSpreadController : MonoBehaviour
 
         float blockedRadius = CurrentRadius + Mathf.Max(blockedMargin, 0f);
         Vector3 center = transform.position + Vector3.up * CurrentHeight * 0.5f;
-
-        hazardVolume.transform.SetPositionAndRotation(center, Quaternion.identity);
         // The generated mesh (times colliderScale) and the NavMeshObstacle both have
         // radius 1 and height 1 in local space. Scaling it this way produces a
         // flat-ended cylinder that follows the fire dimensions.
-        hazardVolume.transform.localScale = new Vector3(
-            blockedRadius,
-            CurrentHeight,
-            blockedRadius);
+        Vector3 scale = new Vector3(blockedRadius, CurrentHeight, blockedRadius);
+
+        if (!hazardTransformApplied ||
+            center != appliedHazardCenter ||
+            scale != appliedHazardScale)
+        {
+            hazardVolume.transform.SetPositionAndRotation(center, Quaternion.identity);
+            hazardVolume.transform.localScale = scale;
+            appliedHazardCenter = center;
+            appliedHazardScale = scale;
+            hazardTransformApplied = true;
+        }
         SetHazardEnabled(true);
     }
 
@@ -385,6 +399,15 @@ public class FireSpreadController : MonoBehaviour
             CacheParticleSettings();
         }
 
+        // Slave では火災スナップショットを受けるたびに呼ばれるので、大きさが変わったときだけ反映する。
+        if (CurrentRadius == appliedParticleRadius &&
+            CurrentHeight == appliedParticleHeight)
+        {
+            return;
+        }
+        appliedParticleRadius = CurrentRadius;
+        appliedParticleHeight = CurrentHeight;
+
         float radiusScale = CurrentRadius / Mathf.Max(initialRadius, 0.01f);
         float heightScale = CurrentHeight / Mathf.Max(initialHeight, 0.01f);
 
@@ -404,12 +427,12 @@ public class FireSpreadController : MonoBehaviour
 
     void SetHazardEnabled(bool value)
     {
-        if (hazardCollider != null)
+        if (hazardCollider != null && hazardCollider.enabled != value)
         {
             hazardCollider.enabled = value;
         }
 
-        if (hazardObstacle != null)
+        if (hazardObstacle != null && hazardObstacle.enabled != value)
         {
             hazardObstacle.enabled = value;
         }

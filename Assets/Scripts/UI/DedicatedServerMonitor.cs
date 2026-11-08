@@ -171,8 +171,13 @@ public sealed class DedicatedServerMonitor : MonoBehaviour
             LanMultiplayerSession.SessionMember member = members[i];
             GUILayout.BeginVertical(memberStyle);
             GUILayout.Label(member.DisplayName, headingStyle);
+            string connection = session.IsMemberCommunicationLost(member.Id)
+                ? "通信途絶"
+                : session.IsMemberLoadingGame(member.Id)
+                    ? "読み込み中"
+                    : "接続中";
             GUILayout.Label(
-                "役割　" + RoleName(session.GetRole(member.Id)) + "　／　接続中",
+                "役割　" + RoleName(session.GetRole(member.Id)) + "　／　" + connection,
                 labelStyle);
             if (GUILayout.Button("この参加者の視点を表示", buttonStyle, GUILayout.Height(40f)))
             {

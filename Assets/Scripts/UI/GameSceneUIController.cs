@@ -1237,6 +1237,14 @@ public sealed class GameSceneUIController : MonoBehaviour
                 fireOutcomeReported,
                 customerFireWarningGiven,
                 VRInput.IsActive);
+        if (GameMultiplayerController.IsActive &&
+            GameMultiplayerController.Instance.IsTrainingPaused)
+        {
+            // 一時停止中は時間が止まり移動もできないので、理由と待つことを先頭に出す。
+            // （VR では左手の HUD にも同じ文が表示される）
+            toDo = BuildMultiplayerPausedNotice(GameMultiplayerController.Instance.PauseReason) +
+                   toDo;
+        }
         toDoText.text = toDo + BuildSharedSituationText(
             TitleSceneController.SelectedRole,
             reporterSituationShared,
@@ -1246,6 +1254,17 @@ public sealed class GameSceneUIController : MonoBehaviour
             TrainingCommunicationState.ReporterUnavailableExits,
             TrainingCommunicationState.OutcomeFireLocation,
             TrainingCommunicationState.OutcomeUnavailableExits);
+    }
+
+    /// <summary>マルチプレイで PC（Host）が訓練を一時停止しているときに ToDo の先頭へ出す案内。</summary>
+    static string BuildMultiplayerPausedNotice(string reason)
+    {
+        string notice = "【訓練は一時停止中です】\nPC側で再開されるまでお待ちください。";
+        if (!string.IsNullOrWhiteSpace(reason))
+        {
+            notice += "\n理由：" + reason;
+        }
+        return notice + "\n\n";
     }
 
     /// <param name="vrControls">観戦カメラが XR リグ（コントローラー操作）なら true。</param>

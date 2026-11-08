@@ -38,6 +38,14 @@ public class FireSmokeController : MonoBehaviour
     [Min(1)] public int maxVerticalColumns = 24;
     [Min(1)] public int maxCeilingLayers = 12;
 
+    [Header("Quest（Android 単体）向けの負荷制限")]
+    [Tooltip("Android で実行しているときの煙柱の上限です。PC では maxVerticalColumns を使います。")]
+    [Min(1)] public int mobileMaxVerticalColumns = 8;
+    [Tooltip("Android で実行しているときの天井煙の上限です。PC では maxCeilingLayers を使います。")]
+    [Min(1)] public int mobileMaxCeilingLayers = 4;
+    [Tooltip("Android で実行しているときに、煙の放出量へ掛ける倍率です。")]
+    [Range(0.1f, 1f)] public float mobileEmissionScale = 0.5f;
+
     public float CurrentSmokeHeight { get; private set; }
 
     public Vector3 SmokeSourcePosition { get; private set; }
@@ -82,6 +90,23 @@ public class FireSmokeController : MonoBehaviour
     FireExtinguishable extinguishable;
     readonly HashSet<Vector3Int> spawnedCeilingCells = new HashSet<Vector3Int>();
     Vector3 basePosition;
+    // 煙のプレハブは Play On Awake なので、設定を変える前に再生が始まらないよう
+    // 非アクティブな置き場で生成してから炎の子へ移す。
+    Transform inactiveSpawnRoot;
+
+    static bool UseMobileSmokeBudget => Application.platform == RuntimePlatform.Android;
+
+    int VerticalColumnLimit => Mathf.Max(
+        1,
+        UseMobileSmokeBudget
+            ? Mathf.Min(maxVerticalColumns, mobileMaxVerticalColumns)
+            : maxVerticalColumns);
+
+    int CeilingLayerLimit => Mathf.Max(
+        1,
+        UseMobileSmokeBudget
+            ? Mathf.Min(maxCeilingLayers, mobileMaxCeilingLayers)
+            : maxCeilingLayers);
 
     void Awake()
     {
@@ -187,7 +212,7 @@ public class FireSmokeController : MonoBehaviour
 
     void CreateSmokeColumn(Vector3 origin)
     {
-        if (columns.Count >= Mathf.Max(maxVerticalColumns, 1))
+        if (columns.Count >= VerticalColumnLimit)
         {
             return;
         }
@@ -195,12 +220,10 @@ public class FireSmokeController : MonoBehaviour
         Transform visual = null;
         if (smokePrefab != null)
         {
-            GameObject smokeObject = Instantiate(
+            GameObject smokeObject = SpawnSmokeVisual(
                 smokePrefab,
                 origin,
-                smokePrefab.transform.rotation,
-                transform);
-            smokeObject.name = $"Smoke Column {columns.Count + 1}";
+                $"Smoke Column {columns.Count + 1}");
             visual = smokeObject.transform;
         }
 
@@ -325,7 +348,7 @@ public class FireSmokeController : MonoBehaviour
 
     void CreateCeilingCloud(Vector3 position)
     {
-        if (ceilingClouds.Count >= Mathf.Max(maxCeilingLayers, 1))
+        if (ceilingClouds.Count >= CeilingLayerLimit)
         {
             return;
         }
@@ -359,12 +382,10 @@ public class FireSmokeController : MonoBehaviour
         float initialVisualRadius = 1f;
         if (groundFogPrefab != null)
         {
-            GameObject fogObject = Instantiate(
+            GameObject fogObject = SpawnSmokeVisual(
                 groundFogPrefab,
                 startPosition,
-                groundFogPrefab.transform.rotation,
-                transform);
-            fogObject.name = $"Ceiling Smoke Stage {stageNumber}";
+                $"Ceiling Smoke Stage {stageNumber}");
             visual = fogObject.transform;
             initialScale = visual.localScale;
             initialVisualRadius = GetVisualRadius(visual);
@@ -402,6 +423,74 @@ public class FireSmokeController : MonoBehaviour
         stage.Visual.localScale = Vector3.Scale(
             stage.InitialScale,
             new Vector3(scaleRate, scaleRate, 1f));
+    }
+
+    /// <summary>
+    /// 煙の見た目を生成する。再生が始まる前に負荷の高い設定を外すため、
+    /// 非アクティブな置き場で生成・設定してから炎の子へ移す。
+    /// </summary>
+    GameObject SpawnSmokeVisual(GameObject prefab, Vector3 position, string objectName)
+    {
+        if (inactiveSpawnRoot == null)
+        {
+            var spawnRoot = new GameObject("Smoke Spawn Staging");
+            spawnRoot.SetActive(false);
+            inactiveSpawnRoot = spawnRoot.transform;
+            inactiveSpawnRoot.SetParent(transform, false);
+        }
+
+        GameObject instance = Instantiate(
+            prefab,
+            position,
+            prefab.transform.rotation,
+            inactiveSpawnRoot);
+        instance.name = objectName;
+        ConfigureSmokeParticles(instance);
+        // 置き場は炎の直下で Transform が単位行列なので、ローカル値のまま移せば
+        // これまでどおり炎の子として生成した場合と同じ位置・大きさになる。
+        instance.transform.SetParent(transform, false);
+        return instance;
+    }
+
+    void ConfigureSmokeParticles(GameObject instance)
+    {
+        float emissionScale = UseMobileSmokeBudget
+            ? Mathf.Clamp(mobileEmissionScale, 0.1f, 1f)
+            : 1f;
+        ParticleSystem[] particleSystems =
+            instance.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < particleSystems.Length; i++)
+        {
+            ParticleSystem particle = particleSystems[i];
+
+            // 実行中に生成した煙で prewarm すると、1サイクル分（煙柱 10 秒・天井煙 5 秒）の
+            // シミュレーションを生成したフレームでまとめて行うため処理落ちする。
+            // 新しい煙は空の状態から広がり始める。
+            ParticleSystem.MainModule main = particle.main;
+            main.prewarm = false;
+
+            // 天井で煙を受け止める衝突は、毎フレーム物理エンジンへ問い合わせる High をやめ、
+            // 静的コライダー（天井・壁）の結果をキャッシュする Medium にする。
+            ParticleSystem.CollisionModule collision = particle.collision;
+            if (collision.enabled &&
+                collision.type == ParticleSystemCollisionType.World &&
+                collision.quality == ParticleSystemCollisionQuality.High)
+            {
+                collision.quality = ParticleSystemCollisionQuality.Medium;
+            }
+
+            ParticleSystem.NoiseModule noise = particle.noise;
+            if (noise.enabled && noise.quality == ParticleSystemNoiseQuality.High)
+            {
+                noise.quality = ParticleSystemNoiseQuality.Medium;
+            }
+
+            if (emissionScale < 1f)
+            {
+                ParticleSystem.EmissionModule emission = particle.emission;
+                emission.rateOverTimeMultiplier *= emissionScale;
+            }
+        }
     }
 
     static float GetVisualRadius(Transform visual)

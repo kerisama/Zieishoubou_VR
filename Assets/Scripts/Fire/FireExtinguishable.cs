@@ -108,12 +108,19 @@ public class FireExtinguishable : MonoBehaviour
             return;
         }
 
-        sprayedTime = Mathf.Clamp(
+        float clampedSprayedTime = Mathf.Clamp(
             authoritativeSprayedTime,
             0f,
             Mathf.Max(requiredSprayTime, 0.001f));
+        // スナップショットは状態が変わらなくても定期的に届く。炎の Transform には煙などの
+        // 子オブジェクトがぶら下がっているので、放射量が変わったときだけ拡大率を書き換える。
+        bool sprayChanged = clampedSprayedTime != sprayedTime;
+        sprayedTime = clampedSprayedTime;
         UnextinguishableReasons = authoritativeReasons;
-        UpdateScale();
+        if (sprayChanged)
+        {
+            UpdateScale();
+        }
 
         if (authoritativeExtinguished)
         {

@@ -59,6 +59,10 @@ public sealed class GameMultiplayerController : MonoBehaviour
     const float FireSendInterval = 0.2f;
     const float ItemSendInterval = 0.5f;
     const float SpraySendInterval = 1f / 15f;
+    // 放射の命中は毎フレーム発生する。命中時間を貯めてこの間隔でまとめて送る。
+    const float ExtinguishSendInterval = 1f / 15f;
+    // Host が1回の EXTINGUISH で受け付ける放射時間の上限（HandleExtinguishCommand と同じ値）。
+    const float MaximumExtinguishDeltaPerCommand = 0.15f;
     const float CommunicationSendInterval = 0.5f;
     const float ReportNotificationRetryInterval = 0.5f;
     const float MaximumPlayerStep = 8f;
@@ -93,6 +97,11 @@ public sealed class GameMultiplayerController : MonoBehaviour
     float nextFireSendTime;
     float nextItemSendTime;
     float nextSpraySendTime;
+    float nextExtinguishSendTime;
+    FireEntity pendingExtinguishFire;
+    float pendingExtinguishDelta;
+    Vector3 pendingExtinguishHitPoint;
+    bool fireSnapshotDirty;
     float nextCommunicationSendTime;
     float nextReportNotificationTime;
     float hostStartedAt;
@@ -232,6 +241,7 @@ public sealed class GameMultiplayerController : MonoBehaviour
         nextFireSendTime = Time.unscaledTime;
         nextItemSendTime = Time.unscaledTime;
         nextSpraySendTime = Time.unscaledTime;
+        nextExtinguishSendTime = Time.unscaledTime;
         nextCommunicationSendTime = Time.unscaledTime;
         initialized = true;
 
@@ -289,6 +299,12 @@ public sealed class GameMultiplayerController : MonoBehaviour
             nextPlayerSendTime = now + PlayerSendInterval;
         }
 
+        // 放射をやめた後に貯まっている命中時間も、送信間隔が来たら送り切る。
+        if (pendingExtinguishFire != null && now >= nextExtinguishSendTime)
+        {
+            FlushPendingExtinguisherHit();
+        }
+
         if (reportNotificationPending && !reportCompleted &&
             now >= nextReportNotificationTime)
         {
@@ -307,9 +323,11 @@ public sealed class GameMultiplayerController : MonoBehaviour
                 BroadcastWorldSnapshot();
                 nextWorldSendTime = now + WorldSendInterval;
             }
-            if (now >= nextFireSendTime)
+            // 消火の命中で状態が変わったときは、定期送信を待たずに1フレームにつき1回だけ配信する。
+            if (fireSnapshotDirty || now >= nextFireSendTime)
             {
                 BroadcastFireSnapshot();
+                fireSnapshotDirty = false;
                 nextFireSendTime = now + FireSendInterval;
             }
             if (now >= nextItemSendTime)
@@ -345,12 +363,77 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return false;
         }
 
-        string fireId = GetStableId(fire.transform);
-        string command = "EXTINGUISH|" + EncodeField(fireId) + "|" +
-                         Float(Mathf.Clamp(sprayDeltaTime, 0f, 0.15f)) + "|" +
-                         Vector(hitPoint);
-        instance.session.SendGameCommand(command);
+        instance.QueueExtinguisherHit(fire, hitPoint, sprayDeltaTime);
         return true;
+    }
+
+    /// <summary>
+    /// 放射中は毎フレーム命中するため、命中時間を貯めて <see cref="ExtinguishSendInterval"/>
+    /// ごとに1件の EXTINGUISH にまとめる。Host 側の放射時間の合計は変わらない。
+    /// </summary>
+    void QueueExtinguisherHit(
+        FireExtinguishable fire,
+        Vector3 hitPoint,
+        float sprayDeltaTime)
+    {
+        FireEntity entity = FindFireEntity(fire);
+        if (pendingExtinguishFire != null && pendingExtinguishFire.Id != entity.Id)
+        {
+            FlushPendingExtinguisherHit();
+        }
+
+        pendingExtinguishFire = entity;
+        pendingExtinguishHitPoint = hitPoint;
+        pendingExtinguishDelta += Mathf.Clamp(
+            sprayDeltaTime,
+            0f,
+            MaximumExtinguishDeltaPerCommand);
+
+        if (Time.unscaledTime >= nextExtinguishSendTime ||
+            pendingExtinguishDelta >= MaximumExtinguishDeltaPerCommand)
+        {
+            FlushPendingExtinguisherHit();
+        }
+    }
+
+    void FlushPendingExtinguisherHit()
+    {
+        FireEntity entity = pendingExtinguishFire;
+        float delta = Mathf.Min(pendingExtinguishDelta, MaximumExtinguishDeltaPerCommand);
+        pendingExtinguishFire = null;
+        pendingExtinguishDelta = 0f;
+        nextExtinguishSendTime = Time.unscaledTime + ExtinguishSendInterval;
+        if (entity == null || delta <= 0f)
+        {
+            return;
+        }
+
+        string command = "EXTINGUISH|" + EncodeField(entity.Id) + "|" +
+                         Float(delta) + "|" +
+                         Vector(pendingExtinguishHitPoint);
+        session.SendGameCommand(command);
+    }
+
+    /// <summary>
+    /// 登録済みの炎を探す。GetStableId は階層をたどって文字列を作るので、
+    /// 毎フレーム呼ばれる放射の経路では登録時に作ったIDを使い回す。
+    /// </summary>
+    FireEntity FindFireEntity(FireExtinguishable fire)
+    {
+        for (int i = 0; i < fires.Count; i++)
+        {
+            if (fires[i].Extinguishable == fire)
+            {
+                return fires[i];
+            }
+        }
+
+        string id = GetStableId(fire.transform);
+        if (!firesById.TryGetValue(id, out FireEntity entity))
+        {
+            entity = new FireEntity { Id = id, Extinguishable = fire };
+        }
+        return entity;
     }
 
     public static bool TryRequestExtinguisherPickup(
@@ -808,10 +891,12 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return;
         }
 
-        fire.Extinguishable.ReceiveExtinguisherSpray(Mathf.Clamp(sprayDelta, 0f, 0.15f));
+        fire.Extinguishable.ReceiveExtinguisherSpray(
+            Mathf.Clamp(sprayDelta, 0f, MaximumExtinguishDeltaPerCommand));
         OnlineSessionRecorder.RecordAccepted(
             senderId, session.CurrentCommandId, "EXTINGUISH", fireId, Vector(hitPoint));
-        BroadcastFireSnapshot();
+        // 複数人の命中を1回の配信にまとめる（Update で送る）。
+        fireSnapshotDirty = true;
     }
 
     static void LogRejectedExtinguish(string senderId, string reason)
@@ -2047,8 +2132,23 @@ public sealed class GameMultiplayerController : MonoBehaviour
     {
         if (session.IsHost && !trainingFinished)
         {
-            AdminPause("参加者 " + memberId + " の通信が途絶しました");
+            // 理由は VR 側の ToDo にも表示されるので、内部 ID ではなく表示名を使う。
+            AdminPause("参加者「" + GetMemberDisplayName(memberId) + "」の通信が途絶しました");
         }
+    }
+
+    string GetMemberDisplayName(string memberId)
+    {
+        List<LanMultiplayerSession.SessionMember> currentMembers = session.GetMembers();
+        for (int i = 0; i < currentMembers.Count; i++)
+        {
+            if (currentMembers[i].Id == memberId &&
+                !string.IsNullOrWhiteSpace(currentMembers[i].DisplayName))
+            {
+                return currentMembers[i].DisplayName;
+            }
+        }
+        return memberId;
     }
 
     public void AdminPause(string reason = "管理者一時停止")

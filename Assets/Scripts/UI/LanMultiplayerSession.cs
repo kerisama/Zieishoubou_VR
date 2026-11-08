@@ -37,6 +37,10 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     const string HeartbeatMessage = "HEARTBEAT";
     const float HeartbeatIntervalSeconds = 1f;
     const float HeartbeatTimeoutSeconds = 3f;
+    // VR端末は Game シーンを同期読み込みするため、読み込み中はハートビートを送れない。
+    // Quest では数秒〜十数秒かかるので、Game シーンに入ったこと（最初のゲームコマンド）を
+    // 確認するまでは、この長い猶予で通信途絶を判定する。
+    const float SceneLoadHeartbeatTimeoutSeconds = 60f;
 
     static LanMultiplayerSession instance;
     static bool applicationQuitting;
@@ -49,6 +53,8 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         new Dictionary<string, Dictionary<string, string>>();
     readonly Dictionary<string, float> lastHeartbeats = new Dictionary<string, float>();
     readonly HashSet<string> timedOutMembers = new HashSet<string>();
+    // ゲーム開始後、Game シーンからのゲームコマンドを受け取った参加者（読み込み完了済み）。
+    readonly HashSet<string> membersInGame = new HashSet<string>();
 
     LanRoomService roomService;
     bool gameLoadIssued;
@@ -185,6 +191,22 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     public List<SessionMember> GetMembers()
     {
         return new List<SessionMember>(members);
+    }
+
+    /// <summary>Host でハートビートが途絶えている参加者なら true（PC 管理画面の表示用）。</summary>
+    public bool IsMemberCommunicationLost(string memberId)
+    {
+        return !string.IsNullOrEmpty(memberId) && timedOutMembers.Contains(memberId);
+    }
+
+    /// <summary>
+    /// ゲーム開始後、その参加者の Game シーンからのコマンドをまだ受け取っていなければ true
+    /// （VR端末がシーンを読み込み中）。PC 管理画面の表示用。
+    /// </summary>
+    public bool IsMemberLoadingGame(string memberId)
+    {
+        return IsHost && gameLoadIssued && !string.IsNullOrEmpty(memberId) &&
+               !membersInGame.Contains(memberId);
     }
 
     public TitleSceneController.TrainingRole GetRole(string memberId)
@@ -356,6 +378,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         readyMembers.Remove(memberId);
         lastHeartbeats.Remove(memberId);
         timedOutMembers.Remove(memberId);
+        membersInGame.Remove(memberId);
         processedCommands.Remove(memberId);
         ParticipantDisconnected?.Invoke(memberId);
         RefreshMembersFromHostService();
@@ -426,6 +449,11 @@ public sealed class LanMultiplayerSession : MonoBehaviour
                 if (fields.Length == 3 && gameLoadIssued &&
                     AcceptCommandId(senderId, fields[1], fields[2]))
                 {
+                    if (membersInGame.Add(senderId))
+                    {
+                        // ここから通常のタイムアウトで判定する。読み込み中の空白は数えない。
+                        lastHeartbeats[senderId] = Time.realtimeSinceStartup;
+                    }
                     CurrentCommandId = fields[1];
                     try
                     {
@@ -599,6 +627,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
             return false;
         }
 
+        membersInGame.Clear();
         gameLoadIssued = true;
         replayLobby = false;
         roomService.BroadcastSessionMessage(LocalPeerId, LoadGameMessage);
@@ -784,7 +813,10 @@ public sealed class LanMultiplayerSession : MonoBehaviour
                 lastHeartbeats[memberId] = now;
                 continue;
             }
-            if (now - lastSeen > HeartbeatTimeoutSeconds && timedOutMembers.Add(memberId))
+            float timeout = gameLoadIssued && !membersInGame.Contains(memberId)
+                ? SceneLoadHeartbeatTimeoutSeconds
+                : HeartbeatTimeoutSeconds;
+            if (now - lastSeen > timeout && timedOutMembers.Add(memberId))
             {
                 ParticipantDisconnected?.Invoke(memberId);
             }
@@ -828,6 +860,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         processedCommands.Clear();
         lastHeartbeats.Clear();
         timedOutMembers.Clear();
+        membersInGame.Clear();
         nextHeartbeatTime = 0f;
         CurrentCommandId = string.Empty;
         gameLoadIssued = false;
@@ -840,6 +873,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
         readyMembers.Clear();
         processedCommands.Clear();
         timedOutMembers.Clear();
+        membersInGame.Clear();
         CurrentCommandId = string.Empty;
         gameLoadIssued = false;
         replayLobby = true;
