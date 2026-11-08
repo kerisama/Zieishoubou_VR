@@ -85,8 +85,9 @@ public sealed class VRUINavigator : MonoBehaviour
         UpdateStickNavigation(eventSystem, selected);
         selected = GetSelected(eventSystem);
 
-        // レイが UI を指しているときは、XRI がレイの指す項目を A で押すので二重に決定しない。
-        if (selected != null && VRInput.APressedThisFrame && !VRInput.IsPointerOverInteractiveUI)
+        // A ボタンは XRI の UI Press に依存させず、選択中の項目へ直接送る。
+        // レイがボタンを指している場合は FollowPointer がその項目を選択済みにしている。
+        if (selected != null && VRInput.APressedThisFrame)
         {
             ExecuteEvents.Execute(
                 selected.gameObject,

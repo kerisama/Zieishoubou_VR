@@ -605,10 +605,9 @@ internal sealed class LanRoomService : IDisposable
                 error = "開始できるHostルームがありません。";
                 return false;
             }
-            if (hostPeers.Count != hostedCapacity)
+            if (hostPeers.Count == 0)
             {
-                error = "訓練にはQuest " + hostedCapacity + "台の接続が必要です（現在" +
-                        hostPeers.Count + "台）。";
+                error = "訓練にはQuest 1台以上の接続が必要です（現在0台）。";
                 return false;
             }
 

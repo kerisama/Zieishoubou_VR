@@ -87,8 +87,7 @@ public sealed class LanMultiplayerSession : MonoBehaviour
     {
         get
         {
-            if (!IsHost || !IsSessionActive || gameLoadIssued || members.Count == 0 ||
-                members.Count != TrainingSessionSettings.MaximumPlayers)
+            if (!IsHost || !IsSessionActive || gameLoadIssued || members.Count == 0)
             {
                 return false;
             }

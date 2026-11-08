@@ -21,6 +21,10 @@ public static class QuestDebugBuild
         EditorUserBuildSettings.buildAppBundle = false;
         EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
 
+        // ビルド中のガードでも有効にするが、ここで保存して直した設定をプロジェクトに残す。
+        QuestOpenXRFeatureGuard.EnsureAndroidFeaturesEnabled();
+        AssetDatabase.SaveAssets();
+
         var options = new BuildPlayerOptions
         {
             scenes = new[]

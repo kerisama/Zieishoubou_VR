@@ -171,6 +171,16 @@ public sealed class GameSceneUIController : MonoBehaviour
         dialogueRoot = FindSceneObject(gameObject.scene, "DialogueRoot");
 
         currentMode = TitleSceneController.SelectedGameMode;
+        if (IsDedicatedServerSession())
+        {
+            // 管理PCは訓練参加者ではない。参加者向けHUDやリザルトを残すと、
+            // DedicatedServerMonitor と重なり、入力も旧UI側に奪われる。
+            HideTraineeUiForDedicatedServer();
+            initialized = true;
+            enabled = false;
+            return;
+        }
+
         if (currentMode == TitleSceneController.GameMode.ScenarioBuild)
         {
             SetPanelActive(practicePanel, false);
@@ -294,6 +304,36 @@ public sealed class GameSceneUIController : MonoBehaviour
         {
             panel.SetActive(active);
         }
+    }
+
+    static bool IsDedicatedServerSession()
+    {
+        return LanMultiplayerSession.HasInstance &&
+               LanMultiplayerSession.Instance.IsSessionActive &&
+               LanMultiplayerSession.Instance.IsDedicatedServer;
+    }
+
+    /// <summary>
+    /// PC管理サーバーでは参加者向けの旧UIを表示しない。
+    /// GameMultiplayerController からも呼べるようにし、シーン初期化順に依存させない。
+    /// </summary>
+    public void HideTraineeUiForDedicatedServer()
+    {
+        practicePanel ??= FindSceneObject(gameObject.scene, "UIforPractice");
+        reconPanel ??= FindSceneObject(gameObject.scene, "UIforRecon");
+        resultPanel ??= FindSceneObject(gameObject.scene, "UIforResult");
+        scenarioBuildPanel ??= FindSceneObject(gameObject.scene, "UIforScenarioBuild");
+        reconPausePanel ??= FindSceneObject(gameObject.scene, "UIforReconPause");
+        keypadPanel ??= FindSceneObject(gameObject.scene, "KeypadPanel");
+        dialogueRoot ??= FindSceneObject(gameObject.scene, "DialogueRoot");
+
+        SetPanelActive(practicePanel, false);
+        SetPanelActive(reconPanel, false);
+        SetPanelActive(resultPanel, false);
+        SetPanelActive(scenarioBuildPanel, false);
+        SetPanelActive(reconPausePanel, false);
+        SetPanelActive(keypadPanel, false);
+        SetPanelActive(dialogueRoot, false);
     }
 
     void ConfigurePracticeTodoLayout()

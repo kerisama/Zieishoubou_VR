@@ -6,7 +6,6 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XR;
 using UnityEngine.XR;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
-using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 using Object = UnityEngine.Object;
@@ -53,7 +52,6 @@ public static class VRRigUtility
 
         DisableRigPhysicsAndLocomotion(rigObject);
         EnableRigInputActions(rigObject);
-        ConfigureRightHandUIPress(rigObject);
         if (headCamera != null)
         {
             ReplaceRigCamera(origin, headCamera);
@@ -173,31 +171,6 @@ public static class VRRigUtility
                     asset.Enable();
                 }
             }
-        }
-    }
-
-    /// <summary>
-    /// 右手のレイを UI に合わせて A ボタンで決定できるようにする（XRI 既定のトリガーでも決定できる）。
-    /// </summary>
-    static void ConfigureRightHandUIPress(GameObject rigObject)
-    {
-        foreach (NearFarInteractor interactor in rigObject.GetComponentsInChildren<NearFarInteractor>(true))
-        {
-            if (interactor.handedness != InteractorHandedness.Right)
-            {
-                continue;
-            }
-
-            var uiPress = new XRInputButtonReader(
-                "VR UI Press",
-                "VR UI Press Value",
-                false,
-                XRInputButtonReader.InputSourceMode.InputAction);
-            uiPress.inputActionPerformed.AddBinding(VRInput.RightPrimaryButtonBinding);
-            uiPress.inputActionPerformed.AddBinding(VRInput.RightTriggerButtonBinding);
-            uiPress.inputActionValue.AddBinding(VRInput.RightPrimaryButtonBinding);
-            uiPress.inputActionValue.AddBinding(VRInput.RightTriggerValueBinding);
-            interactor.uiPressInput = uiPress;
         }
     }
 

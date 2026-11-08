@@ -66,5 +66,5 @@
     "explorer.fileNesting.patterns": {
         "*.sln": "*.csproj"
     },
-    "dotnet.defaultSolution": "自衛消防訓練VR.slnx"
+    "dotnet.defaultSolution": ".slnx"
 }

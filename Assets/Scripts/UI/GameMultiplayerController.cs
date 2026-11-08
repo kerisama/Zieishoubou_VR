@@ -2003,6 +2003,14 @@ public sealed class GameMultiplayerController : MonoBehaviour
             return;
         }
 
+        GameSceneUIController traineeUi =
+            FindAnyObjectByType<GameSceneUIController>(FindObjectsInactive.Include);
+        if (traineeUi != null)
+        {
+            traineeUi.HideTraineeUiForDedicatedServer();
+            traineeUi.enabled = false;
+        }
+
         // The scene's authored player camera is reused as the PC overview camera,
         // but the PC must never perform trainee actions or create an XR trainee rig.
         foreach (PlayerExtinguisherController controller in

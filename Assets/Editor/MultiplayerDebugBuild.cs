@@ -12,6 +12,16 @@ public static class MultiplayerDebugBuild
 
     public static void Build()
     {
+        if (!EditorUserBuildSettings.SwitchActiveBuildTarget(
+                BuildTargetGroup.Standalone,
+                BuildTarget.StandaloneWindows64))
+        {
+            throw new InvalidOperationException("Failed to switch the active build target to Windows.");
+        }
+
+        SelectPcQualityLevel();
+        AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
         string outputPath = GetOutputPath(Environment.GetCommandLineArgs());
         string outputDirectory = Path.GetDirectoryName(outputPath);
         if (string.IsNullOrEmpty(outputDirectory))
@@ -29,22 +39,23 @@ public static class MultiplayerDebugBuild
             },
             locationPathName = outputPath,
             target = BuildTarget.StandaloneWindows64,
-            options = BuildOptions.Development | BuildOptions.AllowDebugging
+            options = BuildOptions.Development |
+                      BuildOptions.AllowDebugging
         };
 
         XRGeneralSettings standaloneXr =
             XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(
                 BuildTargetGroup.Standalone);
         bool restoreXrInitialization = standaloneXr != null && standaloneXr.InitManagerOnStart;
-
         try
         {
             if (standaloneXr != null)
             {
                 standaloneXr.InitManagerOnStart = false;
                 EditorUtility.SetDirty(standaloneXr);
-                AssetDatabase.SaveAssets();
             }
+
+            AssetDatabase.SaveAssets();
 
             Debug.Log("[LAN_BUILD_DEBUG] BUILD_BEGIN output=" + outputPath);
             BuildReport report = BuildPipeline.BuildPlayer(options);
@@ -66,9 +77,25 @@ public static class MultiplayerDebugBuild
             {
                 standaloneXr.InitManagerOnStart = restoreXrInitialization;
                 EditorUtility.SetDirty(standaloneXr);
-                AssetDatabase.SaveAssets();
+            }
+
+            AssetDatabase.SaveAssets();
+        }
+    }
+
+    static void SelectPcQualityLevel()
+    {
+        string[] qualityNames = QualitySettings.names;
+        for (int index = 0; index < qualityNames.Length; index++)
+        {
+            if (string.Equals(qualityNames[index], "PC", StringComparison.OrdinalIgnoreCase))
+            {
+                QualitySettings.SetQualityLevel(index, true);
+                return;
             }
         }
+
+        throw new InvalidOperationException("The PC quality level is missing.");
     }
 
     static string GetOutputPath(string[] arguments)

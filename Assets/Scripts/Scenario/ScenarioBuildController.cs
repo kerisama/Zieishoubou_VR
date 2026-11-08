@@ -159,6 +159,7 @@ public sealed class ScenarioBuildController : MonoBehaviour
         buttonTemplate = FindButtonTemplate(canvas);
         textTemplate = canvas.GetComponentInChildren<TMP_Text>(true);
         catalog = ScenarioSceneCatalog.Capture(gameObject.scene);
+        catalog.HideCeilingsForScenarioEditing();
 
         editCamera = FindSceneCamera(gameObject.scene);
         if (editCamera != null)

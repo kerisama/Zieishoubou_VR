@@ -1174,11 +1174,12 @@ public sealed class TitleSceneController : MonoBehaviour
 
         if (!lanRoom.IsSessionActive)
         {
-            hostStartButton.interactable = false;
+            bool hasConnectedMembers = members.Count > 0;
+            hostStartButton.interactable = hasConnectedMembers;
             SetButtonLabel(
                 hostStartButton,
-                "VR端末の接続待ち",
-                28f);
+                hasConnectedMembers ? "このメンバーで開始" : "VR端末の接続待ち",
+                hasConnectedMembers ? 30f : 28f);
         }
         else
         {

@@ -14,11 +14,12 @@ using UnityEngine.InputSystem;
 
 public class MobileDisableAutoSwitchControls : MonoBehaviour
 {
-    
-#if ENABLE_INPUT_SYSTEM && (UNITY_IOS || UNITY_ANDROID)
-
+#if ENABLE_INPUT_SYSTEM
     [Header("Target")]
     public PlayerInput playerInput;
+#endif
+
+#if ENABLE_INPUT_SYSTEM && (UNITY_IOS || UNITY_ANDROID)
 
     void Start()
     {

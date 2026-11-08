@@ -2,7 +2,10 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using UnityEngine.XR;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Interactors.Visuals;
 
 /// <summary>
 /// ゲームプレイ用の OpenXR コントローラー入力（Input System）。
@@ -20,7 +23,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 /// </remarks>
 [DefaultExecutionOrder(-9900)]
 [DisallowMultipleComponent]
-public sealed class VRInput : MonoBehaviour
+public sealed class VRInput : MonoBehaviour, IXRInputButtonReader
 {
     public const string RightPrimaryButtonBinding = "<XRController>{RightHand}/{PrimaryButton}";
     public const string RightTriggerButtonBinding = "<XRController>{RightHand}/{TriggerButton}";
@@ -41,27 +44,47 @@ public sealed class VRInput : MonoBehaviour
 
     Transform rightRayOrigin;
     NearFarInteractor rightInteractor;
+    XRButtonState xrRightTrigger;
+    XRButtonState xrRightGrip;
+    XRButtonState xrLeftGrip;
+    XRButtonState xrPrimaryButton;
+    XRButtonState xrSecondaryButton;
+    XRButtonState xrLeftPrimaryButton;
+    XRButtonState xrLeftSecondaryButton;
+    XRButtonState xrMenuButton;
+    float xrRightTriggerValue;
+    Vector2 xrLeftStick;
+    Vector2 xrRightStick;
 
     public static bool IsActive => instance != null && VRRuntime.UseVRControls;
 
     public static bool TriggerPressedThisFrame =>
-        IsActive && instance.rightTrigger.WasPressedThisFrame();
+        IsActive && (instance.rightTrigger.WasPressedThisFrame() || instance.xrRightTrigger.PressedThisFrame);
     public static bool TriggerReleasedThisFrame =>
-        IsActive && instance.rightTrigger.WasReleasedThisFrame();
-    public static bool TriggerHeld => IsActive && instance.rightTrigger.IsPressed();
+        IsActive && (instance.rightTrigger.WasReleasedThisFrame() || instance.xrRightTrigger.ReleasedThisFrame);
+    public static bool TriggerHeld =>
+        IsActive && (instance.rightTrigger.IsPressed() || instance.xrRightTrigger.Held);
     public static bool GripPressedThisFrame =>
-        IsActive && instance.rightGrip.WasPressedThisFrame();
-    public static bool LeftGripHeld => IsActive && instance.leftGrip.IsPressed();
-    public static bool APressedThisFrame => IsActive && instance.buttonA.WasPressedThisFrame();
-    public static bool BPressedThisFrame => IsActive && instance.buttonB.WasPressedThisFrame();
-    public static bool XPressedThisFrame => IsActive && instance.buttonX.WasPressedThisFrame();
-    public static bool YPressedThisFrame => IsActive && instance.buttonY.WasPressedThisFrame();
+        IsActive && (instance.rightGrip.WasPressedThisFrame() || instance.xrRightGrip.PressedThisFrame);
+    public static bool LeftGripHeld =>
+        IsActive && (instance.leftGrip.IsPressed() || instance.xrLeftGrip.Held);
+    public static bool APressedThisFrame =>
+        IsActive && (instance.buttonA.WasPressedThisFrame() || instance.xrPrimaryButton.PressedThisFrame);
+    public static bool BPressedThisFrame =>
+        IsActive && (instance.buttonB.WasPressedThisFrame() || instance.xrSecondaryButton.PressedThisFrame);
+    public static bool XPressedThisFrame =>
+        IsActive && (instance.buttonX.WasPressedThisFrame() || instance.xrLeftPrimaryButton.PressedThisFrame);
+    public static bool YPressedThisFrame =>
+        IsActive && (instance.buttonY.WasPressedThisFrame() || instance.xrLeftSecondaryButton.PressedThisFrame);
     /// <summary>左コントローラーのメニュー（☰）ボタン。右手側はシステム用でアプリからは使えない。</summary>
-    public static bool MenuPressedThisFrame => IsActive && instance.menuButton.WasPressedThisFrame();
-    public static Vector2 LeftStick =>
-        IsActive ? Vector2.ClampMagnitude(instance.leftStick.ReadValue<Vector2>(), 1f) : Vector2.zero;
-    public static Vector2 RightStick =>
-        IsActive ? Vector2.ClampMagnitude(instance.rightStick.ReadValue<Vector2>(), 1f) : Vector2.zero;
+    public static bool MenuPressedThisFrame =>
+        IsActive && (instance.menuButton.WasPressedThisFrame() || instance.xrMenuButton.PressedThisFrame);
+    public static Vector2 LeftStick => IsActive
+        ? PreferLargerStick(instance.leftStick.ReadValue<Vector2>(), instance.xrLeftStick)
+        : Vector2.zero;
+    public static Vector2 RightStick => IsActive
+        ? PreferLargerStick(instance.rightStick.ReadValue<Vector2>(), instance.xrRightStick)
+        : Vector2.zero;
 
     /// <summary>
     /// 右手のレイがボタンなどの操作できる UI を指しているなら true。
@@ -120,6 +143,33 @@ public sealed class VRInput : MonoBehaviour
     void OnDisable()
     {
         SetActionsEnabled(false);
+        ResetXRDeviceFallback();
+    }
+
+    void Update()
+    {
+        if (!VRRuntime.UseVRControls)
+        {
+            ResetXRDeviceFallback();
+            return;
+        }
+
+        UnityEngine.XR.InputDevice right = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        float triggerValue = ReadFloat(right, UnityEngine.XR.CommonUsages.trigger);
+        bool triggerPressed = ReadButton(right, UnityEngine.XR.CommonUsages.triggerButton) || triggerValue >= 0.55f;
+        xrRightTrigger.Update(triggerPressed);
+        xrRightTriggerValue = triggerValue;
+        xrRightGrip.Update(ReadButton(right, UnityEngine.XR.CommonUsages.gripButton));
+        xrPrimaryButton.Update(ReadButton(right, UnityEngine.XR.CommonUsages.primaryButton));
+        xrSecondaryButton.Update(ReadButton(right, UnityEngine.XR.CommonUsages.secondaryButton));
+        xrRightStick = ReadStick(right);
+
+        UnityEngine.XR.InputDevice left = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+        xrLeftGrip.Update(ReadButton(left, UnityEngine.XR.CommonUsages.gripButton));
+        xrLeftPrimaryButton.Update(ReadButton(left, UnityEngine.XR.CommonUsages.primaryButton));
+        xrLeftSecondaryButton.Update(ReadButton(left, UnityEngine.XR.CommonUsages.secondaryButton));
+        xrMenuButton.Update(ReadButton(left, UnityEngine.XR.CommonUsages.menuButton));
+        xrLeftStick = ReadStick(left);
     }
 
     void OnDestroy()
@@ -146,6 +196,35 @@ public sealed class VRInput : MonoBehaviour
 
         instance.rightRayOrigin = rayOrigin;
         instance.rightInteractor = interactor;
+
+        if (interactor == null)
+        {
+            return;
+        }
+
+        interactor.enabled = true;
+        interactor.enableFarCasting = true;
+        interactor.enableUIInteraction = true;
+
+        var uiPress = new XRInputButtonReader(
+            "VR UI Press",
+            "VR UI Press Value",
+            false,
+            XRInputButtonReader.InputSourceMode.ObjectReference);
+        uiPress.SetObjectReference(instance);
+        interactor.uiPressInput = uiPress;
+
+        foreach (CurveVisualController visual in
+                 interactor.GetComponentsInChildren<CurveVisualController>(true))
+        {
+            visual.gameObject.SetActive(true);
+            visual.enabled = true;
+            visual.extendLineToEmptyHit = true;
+            visual.extensionRate = 0f;
+            visual.maxVisualCurveDistance = Mathf.Max(visual.maxVisualCurveDistance, 6f);
+        }
+
+        Debug.Log("[VR] Right controller ray and Quest UI input are ready.", interactor);
     }
 
     public static void UnregisterRightHand(Transform rayOrigin)
@@ -213,5 +292,98 @@ public sealed class VRInput : MonoBehaviour
     static InputAction CreateStick(string name, string binding)
     {
         return new InputAction(name, InputActionType.Value, binding, expectedControlType: "Vector2");
+    }
+
+    static Vector2 PreferLargerStick(Vector2 inputSystemValue, Vector2 xrDeviceValue)
+    {
+        Vector2 value = inputSystemValue.sqrMagnitude >= xrDeviceValue.sqrMagnitude
+            ? inputSystemValue
+            : xrDeviceValue;
+        return Vector2.ClampMagnitude(value, 1f);
+    }
+
+    static Vector2 ReadStick(UnityEngine.XR.InputDevice device)
+    {
+        return device.isValid &&
+               device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out Vector2 value)
+            ? Vector2.ClampMagnitude(value, 1f)
+            : Vector2.zero;
+    }
+
+    static bool ReadButton(UnityEngine.XR.InputDevice device, InputFeatureUsage<bool> usage)
+    {
+        return device.isValid && device.TryGetFeatureValue(usage, out bool value) && value;
+    }
+
+    static float ReadFloat(UnityEngine.XR.InputDevice device, InputFeatureUsage<float> usage)
+    {
+        return device.isValid && device.TryGetFeatureValue(usage, out float value) ? value : 0f;
+    }
+
+    public bool ReadIsPerformed()
+    {
+        return TriggerHeld;
+    }
+
+    public bool ReadWasPerformedThisFrame()
+    {
+        return TriggerPressedThisFrame;
+    }
+
+    public bool ReadWasCompletedThisFrame()
+    {
+        return TriggerReleasedThisFrame;
+    }
+
+    public float ReadValue()
+    {
+        if (!IsActive)
+        {
+            return 0f;
+        }
+
+        return Mathf.Max(rightTrigger.ReadValue<float>(), xrRightTriggerValue);
+    }
+
+    public bool TryReadValue(out float value)
+    {
+        value = ReadValue();
+        return IsActive;
+    }
+
+    void ResetXRDeviceFallback()
+    {
+        xrRightTrigger.Reset();
+        xrRightGrip.Reset();
+        xrLeftGrip.Reset();
+        xrPrimaryButton.Reset();
+        xrSecondaryButton.Reset();
+        xrLeftPrimaryButton.Reset();
+        xrLeftSecondaryButton.Reset();
+        xrMenuButton.Reset();
+        xrRightTriggerValue = 0f;
+        xrLeftStick = Vector2.zero;
+        xrRightStick = Vector2.zero;
+    }
+
+    struct XRButtonState
+    {
+        public bool Held { get; private set; }
+        public bool PressedThisFrame { get; private set; }
+        public bool ReleasedThisFrame { get; private set; }
+
+        public void Update(bool held)
+        {
+            PressedThisFrame = held && !Held;
+            ReleasedThisFrame = !held && Held;
+            Held = held;
+        }
+
+        public void Reset()
+        {
+            Held = false;
+            PressedThisFrame = false;
+            ReleasedThisFrame = false;
+        }
     }
 }

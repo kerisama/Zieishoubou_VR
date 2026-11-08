@@ -62,17 +62,61 @@ public sealed class ScenarioSceneCatalog
         return GetTemplate(kind) != null;
     }
 
-    public float GetTemplateHeight(ScenarioObjectKind kind)
+    /// <summary>
+    /// Opens the authored building for the top-down scenario editor. This only
+    /// changes the loaded scene instance, so normal training scenes retain their
+    /// ceiling and its collision.
+    /// </summary>
+    public void HideCeilingsForScenarioEditing()
     {
-        // 消火器は床に置く物。複製元（Game シーンの DebugObjects 内）は天井近くの高さにあるので、
-        // その高さを使うと天井に配置されてしまう。
-        if (kind == ScenarioObjectKind.Extinguisher)
+        foreach (Transform transform in
+                 UnityEngine.Object.FindObjectsByType<Transform>(
+                     FindObjectsInactive.Include))
         {
-            return GroundPlaneY;
+            if (transform.gameObject.scene != Scene || !IsCeilingName(transform.name))
+            {
+                continue;
+            }
+
+            // Disabling the hierarchy removes both rendering and collision. Do
+            // not process nested ceiling meshes after their parent is disabled.
+            Transform parent = transform.parent;
+            bool hasCeilingParent = false;
+            while (parent != null)
+            {
+                if (IsCeilingName(parent.name))
+                {
+                    hasCeilingParent = true;
+                    break;
+                }
+                parent = parent.parent;
+            }
+
+            if (!hasCeilingParent)
+            {
+                transform.gameObject.SetActive(false);
+            }
+        }
+    }
+
+    static bool IsCeilingName(string objectName)
+    {
+        if (string.IsNullOrWhiteSpace(objectName))
+        {
+            return false;
         }
 
-        GameObject template = GetTemplate(kind);
-        return template != null ? template.transform.position.y : GroundPlaneY;
+        string normalized = objectName.Trim();
+        return normalized.StartsWith("Ceiling", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("Roof", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("天井", StringComparison.Ordinal);
+    }
+
+    public float GetTemplateHeight(ScenarioObjectKind kind)
+    {
+        // Scenario objects are all authored from floor level. Spawn performs the
+        // final renderer-bottom correction against the real floor collider.
+        return GroundPlaneY;
     }
 
     public void DisableOriginals(bool keepPlayer)
@@ -127,10 +171,7 @@ public sealed class ScenarioSceneCatalog
         {
             PrepareEditorPreview(instance);
         }
-        if (record.kind == ScenarioObjectKind.Extinguisher)
-        {
-            PlaceOnFloor(instance);
-        }
+        PlaceOnFloor(instance);
         EnsureClickableCollider(instance);
         instance.SetActive(true);
         return instance;
@@ -138,41 +179,61 @@ public sealed class ScenarioSceneCatalog
 
     /// <summary>
     /// 見た目の底面がその地点の床に接する高さへ置き直す。
-    /// 以前の版で天井近くの高さに保存されたシナリオの消火器も、これで床置きになる。
+    /// 複製元や古いシナリオに保存された高さに依存せず、全種類を床置きにする。
     /// </summary>
     void PlaceOnFloor(GameObject instance)
     {
         Vector3 position = instance.transform.position;
         float bottomOffset = 0f;
-        bool hasBounds = false;
-        Bounds bounds = default;
-        foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>(true))
-        {
-            // 非アクティブなレンダラーの bounds は原点の空の箱になるので使わない。
-            if (!renderer.gameObject.activeInHierarchy ||
-                renderer is ParticleSystemRenderer || renderer is LineRenderer ||
-                renderer is TrailRenderer)
-            {
-                continue;
-            }
-
-            if (hasBounds)
-            {
-                bounds.Encapsulate(renderer.bounds);
-            }
-            else
-            {
-                bounds = renderer.bounds;
-                hasBounds = true;
-            }
-        }
-        if (hasBounds)
+        if (TryGetWorldRenderBounds(instance, out Bounds bounds))
         {
             bottomOffset = position.y - bounds.min.y;
         }
 
         position.y = FindFloorHeight(position, instance.transform) + bottomOffset;
         instance.transform.position = position;
+    }
+
+    static bool TryGetWorldRenderBounds(GameObject instance, out Bounds worldBounds)
+    {
+        worldBounds = default;
+        bool hasBounds = false;
+        foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>(true))
+        {
+            if (renderer is ParticleSystemRenderer || renderer is LineRenderer ||
+                renderer is TrailRenderer)
+            {
+                continue;
+            }
+
+            Bounds localBounds = renderer.localBounds;
+            Vector3 min = localBounds.min;
+            Vector3 max = localBounds.max;
+            for (int x = 0; x < 2; x++)
+            {
+                for (int y = 0; y < 2; y++)
+                {
+                    for (int z = 0; z < 2; z++)
+                    {
+                        Vector3 localCorner = new Vector3(
+                            x == 0 ? min.x : max.x,
+                            y == 0 ? min.y : max.y,
+                            z == 0 ? min.z : max.z);
+                        Vector3 worldCorner = renderer.transform.TransformPoint(localCorner);
+                        if (hasBounds)
+                        {
+                            worldBounds.Encapsulate(worldCorner);
+                        }
+                        else
+                        {
+                            worldBounds = new Bounds(worldCorner, Vector3.zero);
+                            hasBounds = true;
+                        }
+                    }
+                }
+            }
+        }
+        return hasBounds;
     }
 
     /// <summary>配置面（GroundPlaneY）付近で、実際の床の表面の高さを探す。</summary>

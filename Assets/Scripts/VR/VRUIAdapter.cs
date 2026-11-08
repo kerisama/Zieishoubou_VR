@@ -53,18 +53,20 @@ public sealed class VRUIAdapter : MonoBehaviour
             eventSystem = new GameObject("EventSystem", typeof(EventSystem)).GetComponent<EventSystem>();
         }
 
-        if (eventSystem.GetComponent<XRUIInputModule>() != null)
-        {
-            return;
-        }
-
+        eventSystem.enabled = true;
+        XRUIInputModule xrModule = eventSystem.GetComponent<XRUIInputModule>();
         foreach (BaseInputModule module in eventSystem.GetComponents<BaseInputModule>())
         {
-            module.enabled = false;
+            module.enabled = module == xrModule;
         }
 
-        eventSystem.gameObject.AddComponent<XRUIInputModule>();
-        Debug.Log("[VR] EventSystem の入力を XR UI Input Module に切り替えました。", eventSystem);
+        if (xrModule == null)
+        {
+            xrModule = eventSystem.gameObject.AddComponent<XRUIInputModule>();
+            Debug.Log("[VR] EventSystem の入力を XR UI Input Module に切り替えました。", eventSystem);
+        }
+
+        xrModule.enabled = true;
     }
 
     void AdaptCanvases()
