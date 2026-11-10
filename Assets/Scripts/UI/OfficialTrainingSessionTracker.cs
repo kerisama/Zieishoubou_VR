@@ -14,6 +14,7 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     const float MinimumSafeExtinguishingDistance = 5f;
     /// <summary>消火結果の確認とみなす注視時間（秒）。訓練上の設定値で、安全基準ではない。</summary>
     const float OutcomeInspectionSeconds = 3f;
+    const float OutcomeInspectionInterval = 0.1f;
     const float GuidanceDirectionDangerDistance = 12f;
     const float GuidanceProbeDistance = 2f;
 
@@ -56,6 +57,8 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     float? firstGuidanceAt;
     float? lastCustomerEvacuatedAt;
     Camera playerCamera;
+    float lastOutcomeInspectionTime;
+    float nextOutcomeInspectionTime;
 
     public static OfficialTrainingSessionTracker Instance => instance;
     public bool IsFireDiscovered => fireDiscovered;
@@ -116,6 +119,8 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
         }
 
         sessionStartTime = Time.time;
+        lastOutcomeInspectionTime = Time.time;
+        nextOutcomeInspectionTime = Time.time;
         initialized = true;
     }
 
@@ -734,10 +739,15 @@ public sealed class OfficialTrainingSessionTracker : MonoBehaviour
     {
         if (!initialized || outcomeInspections.Count == 0) return;
 
+        float now = Time.time;
+        if (now < nextOutcomeInspectionTime) return;
+        float delta = Mathf.Max(0f, now - lastOutcomeInspectionTime);
+        lastOutcomeInspectionTime = now;
+        nextOutcomeInspectionTime = now + OutcomeInspectionInterval;
+
         Camera camera = ResolvePlayerCamera();
         if (camera == null) return;
 
-        float delta = Time.deltaTime;
         foreach (FireOutcomeInspection entry in outcomeInspections.Values)
         {
             // 燃えている間は観測点を追従させ、鎮火後は最後の位置を見続ける。

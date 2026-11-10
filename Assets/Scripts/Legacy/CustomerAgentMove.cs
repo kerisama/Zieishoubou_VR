@@ -202,7 +202,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
     /// スケジューラーから呼ばれる重い処理。
     /// センサー・炎チェック・経路再計算をここにまとめ、Update() から除外。
     /// </summary>
-    public void ScheduledTick()
+    public void ScheduledTick(float deltaTime)
     {
         if (isWaitingInPlace)
         {
@@ -221,7 +221,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         // 炎チェック＆セーフゴール更新
-        timerFireCheck += Time.deltaTime;
+        timerFireCheck += deltaTime;
         if (timerFireCheck >= fireCheckInterval)
         {
             timerFireCheck = 0f;
@@ -230,7 +230,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         // Goal 感知
-        timerSense += Time.deltaTime;
+        timerSense += deltaTime;
         if (timerSense >= senseInterval)
         {
             timerSense = 0f;
@@ -238,7 +238,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         // 従業員検知
-        timerEmployeeSense += Time.deltaTime;
+        timerEmployeeSense += deltaTime;
         if (timerEmployeeSense >= employeeSenseInterval)
         {
             timerEmployeeSense = 0f;
@@ -246,7 +246,7 @@ public class CustomerAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         // 経路再計算
-        timerRepath += Time.deltaTime;
+        timerRepath += deltaTime;
         if (timerRepath >= repathInterval)
         {
             timerRepath = 0f;

@@ -5,7 +5,7 @@ using UnityEngine.AI;
 public interface IScheduledAgent
 {
     bool IsActive();
-    void ScheduledTick();
+    void ScheduledTick(float deltaTime);
 }
 
 public class AgentDeathState : MonoBehaviour
@@ -123,8 +123,17 @@ public class AgentRegistry : MonoBehaviour
 
 public class AgentUpdateScheduler : MonoBehaviour
 {
+    const float TickInterval = 1f / 20f;
+
+    sealed class ScheduledEntry
+    {
+        public IScheduledAgent Agent;
+        public float LastTickTime;
+        public float NextTickTime;
+    }
+
     public static AgentUpdateScheduler Instance { get; private set; }
-    readonly List<IScheduledAgent> agents = new List<IScheduledAgent>();
+    readonly List<ScheduledEntry> agents = new List<ScheduledEntry>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Create()
@@ -149,28 +158,54 @@ public class AgentUpdateScheduler : MonoBehaviour
 
     void Update()
     {
+        float now = Time.time;
         for (int i = agents.Count - 1; i >= 0; i--)
         {
-            IScheduledAgent scheduled = agents[i];
-            if (scheduled == null)
+            ScheduledEntry entry = agents[i];
+            IScheduledAgent scheduled = entry.Agent;
+            Object unityObject = scheduled as Object;
+            if (scheduled == null || unityObject == null)
             {
                 agents.RemoveAt(i);
             }
-            else if (scheduled.IsActive())
+            else if (!scheduled.IsActive())
             {
-                scheduled.ScheduledTick();
+                entry.LastTickTime = now;
+                entry.NextTickTime = now + TickInterval;
+            }
+            else if (now >= entry.NextTickTime)
+            {
+                float elapsed = Mathf.Clamp(
+                    now - entry.LastTickTime,
+                    Time.deltaTime,
+                    0.25f);
+                entry.LastTickTime = now;
+                entry.NextTickTime = now + TickInterval;
+                scheduled.ScheduledTick(elapsed);
             }
         }
     }
 
     public void Register(IScheduledAgent scheduled)
     {
-        if (scheduled != null && !agents.Contains(scheduled)) agents.Add(scheduled);
+        if (scheduled == null || agents.Exists(entry => entry.Agent == scheduled))
+        {
+            return;
+        }
+
+        float now = Time.time;
+        float stagger = (agents.Count % 8) * (TickInterval / 8f);
+        agents.Add(new ScheduledEntry
+        {
+            Agent = scheduled,
+            LastTickTime = now,
+            NextTickTime = now + stagger
+        });
     }
 
     public void Unregister(IScheduledAgent scheduled)
     {
-        agents.Remove(scheduled);
+        agents.RemoveAll(entry => entry.Agent == scheduled);
     }
 }
 

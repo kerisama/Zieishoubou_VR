@@ -8,6 +8,22 @@ namespace VRTraining.Fire.Tests
 {
     public sealed class FireAndSmokeControllerTests
     {
+        [Test]
+        public void QuestEffectCatalog_KeepsLightweightEffectsInPlayerBuild()
+        {
+            QuestEffectCatalog catalog = QuestEffectCatalog.Load();
+
+            Assert.That(catalog, Is.Not.Null);
+            Assert.That(catalog.smokePrefab, Is.Not.Null);
+            Assert.That(catalog.groundFogPrefab, Is.Not.Null);
+            Assert.That(catalog.fireMaterial, Is.Not.Null);
+            Assert.That(catalog.smokeMaterial, Is.Not.Null);
+            Assert.That(catalog.groundFogMaterial, Is.Not.Null);
+            Assert.That(catalog.fireMaterial.IsKeywordEnabled("_SOFTPARTICLES_ON"), Is.False);
+            Assert.That(catalog.smokeMaterial.IsKeywordEnabled("_SOFTPARTICLES_ON"), Is.False);
+            Assert.That(catalog.groundFogMaterial.IsKeywordEnabled("_SOFTPARTICLES_ON"), Is.False);
+        }
+
         [UnityTest]
         public IEnumerator BurningAreaAtOneSquareMetre_BecomesUnextinguishable()
         {

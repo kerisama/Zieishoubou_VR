@@ -132,6 +132,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     float timerRepath;
     float timerFireCheck;
     float stoppedWhileLeadingTimer;
+    float scheduledDeltaTime;
     int blockedRecoveryAttempts;
 
     // FireFighterMode / EmergencyCallMode
@@ -157,10 +158,11 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
     public bool IsActive() => isActiveAndEnabled && !(deathState?.IsDead ?? false);
 
-    public void ScheduledTick()
+    public void ScheduledTick(float deltaTime)
     {
+        scheduledDeltaTime = deltaTime;
         // 炎チェック
-        timerFireCheck += Time.deltaTime;
+        timerFireCheck += scheduledDeltaTime;
         if (timerFireCheck >= fireCheckInterval)
         {
             timerFireCheck = 0f;
@@ -425,7 +427,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     {
         if (isSelfEvacuating)
         {
-            timerRepath += Time.deltaTime;
+            timerRepath += scheduledDeltaTime;
             if (timerRepath >= repathInterval)
             {
                 timerRepath = 0f;
@@ -441,7 +443,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             return;
         }
 
-        timerCheckFollowers += Time.deltaTime;
+        timerCheckFollowers += scheduledDeltaTime;
         if (timerCheckFollowers >= checkFollowersInterval)
         {
             timerCheckFollowers = 0f;
@@ -450,7 +452,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
         if (!groupAcquired || followers.Count == 0)
         {
-            timerSearchCustomers += Time.deltaTime;
+            timerSearchCustomers += scheduledDeltaTime;
             if (timerSearchCustomers >= customerSearchInterval)
             {
                 timerSearchCustomers = 0f;
@@ -464,7 +466,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             }
         }
 
-        timerRepath += Time.deltaTime;
+        timerRepath += scheduledDeltaTime;
         if (timerRepath >= repathInterval)
         {
             timerRepath = 0f;
@@ -569,7 +571,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
     {
         if (isSelfEvacuating)
         {
-            timerRepath += Time.deltaTime;
+            timerRepath += scheduledDeltaTime;
             if (timerRepath >= repathInterval)
             {
                 timerRepath = 0f;
@@ -587,14 +589,14 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
         if (!isEscaping)
         {
-            timerTeach += Time.deltaTime;
+            timerTeach += scheduledDeltaTime;
             if (timerTeach >= teachInterval)
             {
                 timerTeach = 0f;
                 TeachEvacuationDirection();
             }
 
-            timerCountCustomers += Time.deltaTime;
+            timerCountCustomers += scheduledDeltaTime;
             if (timerCountCustomers >= countCustomersInterval)
             {
                 timerCountCustomers = 0f;
@@ -610,14 +612,14 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         }
         else
         {
-            timerCheckFollowers += Time.deltaTime;
+            timerCheckFollowers += scheduledDeltaTime;
             if (timerCheckFollowers >= checkFollowersInterval)
             {
                 timerCheckFollowers = 0f;
                 CheckAndMaintainFollowers();
             }
 
-            timerRepath += Time.deltaTime;
+            timerRepath += scheduledDeltaTime;
             if (timerRepath >= repathInterval)
             {
                 timerRepath = 0f;
@@ -650,7 +652,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
     void UpdateVoiceOnlyMode()
     {
-        timerTeach += Time.deltaTime;
+        timerTeach += scheduledDeltaTime;
         if (timerTeach >= teachInterval)
         {
             timerTeach = 0f;
@@ -674,7 +676,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         if (!arrivedAtStation)
         {
             // 出口へ向かう途中
-            timerRepath += Time.deltaTime;
+            timerRepath += scheduledDeltaTime;
             if (timerRepath >= repathInterval)
             {
                 timerRepath = 0f;
@@ -684,7 +686,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         // 出口でスタンバイ: 通りかかる客に声掛け
-        timerTeach += Time.deltaTime;
+        timerTeach += scheduledDeltaTime;
         if (timerTeach >= teachInterval)
         {
             timerTeach = 0f;
@@ -704,7 +706,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
     void UpdatePlacardMode()
     {
-        timerTeach += Time.deltaTime;
+        timerTeach += scheduledDeltaTime;
         if (timerTeach >= placardTeachInterval)
         {
             timerTeach = 0f;
@@ -862,7 +864,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             aimDirection.y = Mathf.Min(aimDirection.y, 0f);
             Quaternion look = Quaternion.LookRotation(aimDirection.normalized, Vector3.up);
             transform.rotation = Quaternion.RotateTowards(
-                transform.rotation, look, agent.angularSpeed * Time.deltaTime);
+                transform.rotation, look, agent.angularSpeed * scheduledDeltaTime);
         }
 
         if (extinguisherDischargeRemaining <= 0f)
@@ -872,10 +874,10 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
         }
 
         extinguisherDischargeRemaining =
-            Mathf.Max(0f, extinguisherDischargeRemaining - Time.deltaTime);
+            Mathf.Max(0f, extinguisherDischargeRemaining - scheduledDeltaTime);
         // 消火量は噴射中の毎フレーム加算する。表示エフェクトだけを間引く。
         targetFire.ReceiveExtinguisherSpray();
-        timerSpray += Time.deltaTime;
+        timerSpray += scheduledDeltaTime;
         if (timerSpray >= extinguisherSprayInterval)
         {
             timerSpray = 0f;
@@ -1248,7 +1250,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
 
     bool RepathTimerElapsed()
     {
-        timerRepath += Time.deltaTime;
+        timerRepath += scheduledDeltaTime;
         if (timerRepath < repathInterval) return false;
         timerRepath = 0f;
         return true;
@@ -1483,7 +1485,7 @@ public class EmployeeAgentMove : MonoBehaviour, IScheduledAgent
             return;
         }
 
-        stoppedWhileLeadingTimer += Time.deltaTime;
+        stoppedWhileLeadingTimer += scheduledDeltaTime;
         if (stoppedWhileLeadingTimer < 1f)
         {
             return;

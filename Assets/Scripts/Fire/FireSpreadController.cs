@@ -7,6 +7,7 @@ public class FireSpreadController : MonoBehaviour
 {
     const int HazardCylinderSegments = 24;
     const float DefaultGrowthPerStep = 0.35f * 0.4f;
+    const float EnvironmentProbeInterval = 0.1f;
 
     [Header("延焼")]
     [Min(0.1f)] public float spreadInterval = 5f;
@@ -52,6 +53,7 @@ public class FireSpreadController : MonoBehaviour
     float[] initialParticleSizes;
     float[] initialEmissionRates;
     float nextSpreadTime;
+    float nextEnvironmentProbeTime;
     bool initialized;
     readonly RaycastHit[] ceilingHits = new RaycastHit[32];
 
@@ -83,13 +85,16 @@ public class FireSpreadController : MonoBehaviour
         DisableLegacyHazardComponents();
         CreateHazardVolume();
         CacheParticleSettings();
+        QuestParticleEffectSupport.ConfigureFire(gameObject);
         if (evaluateLocalConditions)
         {
             ApplyHeightAndCeilingContact(CurrentHeight);
             EvaluateUnextinguishableConditions();
         }
         UpdateHazardVolume();
-        nextSpreadTime = Time.time + Mathf.Max(spreadInterval, 0.1f);
+        float now = Time.time;
+        nextSpreadTime = now + Mathf.Max(spreadInterval, 0.1f);
+        nextEnvironmentProbeTime = now + EnvironmentProbeInterval;
     }
 
     void Update()
@@ -100,22 +105,29 @@ public class FireSpreadController : MonoBehaviour
             return;
         }
 
-        // Moving overhead objects are also treated as a ceiling once they touch the flame.
-        ApplyHeightAndCeilingContact(CurrentHeight);
-        EvaluateUnextinguishableConditions();
-        UpdateHazardVolume();
+        float now = Time.time;
+        if (now >= nextEnvironmentProbeTime)
+        {
+            // Moving overhead objects are still detected promptly without running
+            // a physics query for every fire on every rendered frame.
+            ApplyHeightAndCeilingContact(CurrentHeight);
+            EvaluateUnextinguishableConditions();
+            UpdateHazardVolume();
+            nextEnvironmentProbeTime = now + EnvironmentProbeInterval;
+        }
 
         if (!SpreadEnabled)
         {
             return;
         }
 
-        if (Time.time < nextSpreadTime)
+        if (now < nextSpreadTime)
         {
             return;
         }
 
-        nextSpreadTime = Time.time + Mathf.Max(spreadInterval, 0.1f);
+        nextSpreadTime = now + Mathf.Max(spreadInterval, 0.1f);
+        nextEnvironmentProbeTime = now + EnvironmentProbeInterval;
         Spread();
     }
 

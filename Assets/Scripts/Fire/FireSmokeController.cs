@@ -6,6 +6,8 @@ using UnityEngine;
 public class FireSmokeController : MonoBehaviour
 {
     public const int DescentStageCount = 4;
+    const float DesktopSimulationInterval = 1f / 30f;
+    const float MobileSimulationInterval = 1f / 20f;
 
     [Header("炎中央から立ち上がる煙")]
     public Transform smokeOrigin;
@@ -90,6 +92,7 @@ public class FireSmokeController : MonoBehaviour
     FireExtinguishable extinguishable;
     readonly HashSet<Vector3Int> spawnedCeilingCells = new HashSet<Vector3Int>();
     Vector3 basePosition;
+    float simulationAccumulator;
     // 煙のプレハブは Play On Awake なので、設定を変える前に再生が始まらないよう
     // 非アクティブな置き場で生成してから炎の子へ移す。
     Transform inactiveSpawnRoot;
@@ -112,6 +115,21 @@ public class FireSmokeController : MonoBehaviour
     {
         extinguishable = GetComponent<FireExtinguishable>();
         fireSpread = GetComponent<FireSpreadController>();
+        if (UseMobileSmokeBudget)
+        {
+            QuestEffectCatalog catalog = QuestEffectCatalog.Load();
+            if (catalog != null)
+            {
+                if (smokePrefab == null)
+                {
+                    smokePrefab = catalog.smokePrefab;
+                }
+                if (groundFogPrefab == null)
+                {
+                    groundFogPrefab = catalog.groundFogPrefab;
+                }
+            }
+        }
         basePosition = ResolveSmokeSourcePosition();
         SmokeSourcePosition = basePosition;
         CreateSmokeColumn(basePosition);
@@ -126,15 +144,26 @@ public class FireSmokeController : MonoBehaviour
             return;
         }
 
-        UpdateVerticalColumns();
-        UpdateCeilingClouds();
+        simulationAccumulator += Time.deltaTime;
+        float interval = UseMobileSmokeBudget
+            ? MobileSimulationInterval
+            : DesktopSimulationInterval;
+        if (simulationAccumulator < interval)
+        {
+            return;
+        }
+
+        float simulationDelta = Mathf.Min(simulationAccumulator, 0.25f);
+        simulationAccumulator = 0f;
+        UpdateVerticalColumns(simulationDelta);
+        UpdateCeilingClouds(simulationDelta);
         CurrentSmokeHeight = Mathf.Max(0f, GetHighestSmokePoint() - basePosition.y);
         UpdateStageProperties();
     }
 
-    void UpdateVerticalColumns()
+    void UpdateVerticalColumns(float deltaTime)
     {
-        float riseThisFrame = Mathf.Max(smokeRiseSpeed, 0f) * Time.deltaTime;
+        float riseThisFrame = Mathf.Max(smokeRiseSpeed, 0f) * deltaTime;
         for (int i = 0; i < columns.Count; i++)
         {
             SmokeColumn column = columns[i];
@@ -253,13 +282,13 @@ public class FireSmokeController : MonoBehaviour
         return transform.position;
     }
 
-    void UpdateCeilingClouds()
+    void UpdateCeilingClouds(float deltaTime)
     {
         float interval = Mathf.Max(descentStageInterval, 0.05f);
         for (int cloudIndex = 0; cloudIndex < ceilingClouds.Count; cloudIndex++)
         {
             CeilingCloud cloud = ceilingClouds[cloudIndex];
-            cloud.StageTimer += Time.deltaTime;
+            cloud.StageTimer += deltaTime;
 
             while (cloud.Stages.Count < DescentStageCount &&
                    cloud.StageTimer >= interval)
@@ -271,9 +300,9 @@ public class FireSmokeController : MonoBehaviour
             for (int stageIndex = 0; stageIndex < cloud.Stages.Count; stageIndex++)
             {
                 SmokeStage stage = cloud.Stages[stageIndex];
-                stage.Age += Time.deltaTime;
+                stage.Age += deltaTime;
                 stage.Radius = Mathf.Min(
-                    stage.Radius + Mathf.Max(horizontalSpreadSpeed, 0f) * Time.deltaTime,
+                    stage.Radius + Mathf.Max(horizontalSpreadSpeed, 0f) * deltaTime,
                     Mathf.Max(maxHorizontalRadius, 0.01f));
                 UpdateStageVisual(stage);
             }
@@ -445,14 +474,16 @@ public class FireSmokeController : MonoBehaviour
             prefab.transform.rotation,
             inactiveSpawnRoot);
         instance.name = objectName;
-        ConfigureSmokeParticles(instance);
+        bool isGroundFog = prefab == groundFogPrefab;
+        ConfigureSmokeParticles(instance, isGroundFog);
         // 置き場は炎の直下で Transform が単位行列なので、ローカル値のまま移せば
         // これまでどおり炎の子として生成した場合と同じ位置・大きさになる。
         instance.transform.SetParent(transform, false);
+        QuestParticleEffectSupport.EnsurePlaying(instance);
         return instance;
     }
 
-    void ConfigureSmokeParticles(GameObject instance)
+    void ConfigureSmokeParticles(GameObject instance, bool isGroundFog)
     {
         float emissionScale = UseMobileSmokeBudget
             ? Mathf.Clamp(mobileEmissionScale, 0.1f, 1f)
@@ -491,6 +522,8 @@ public class FireSmokeController : MonoBehaviour
                 emission.rateOverTimeMultiplier *= emissionScale;
             }
         }
+
+        QuestParticleEffectSupport.ConfigureSmoke(instance, isGroundFog);
     }
 
     static float GetVisualRadius(Transform visual)

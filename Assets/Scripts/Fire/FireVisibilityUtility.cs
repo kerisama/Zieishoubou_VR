@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 /// <summary>
@@ -8,6 +7,8 @@ using UnityEngine;
 public static class FireVisibilityUtility
 {
     const float DefaultAimViewportTolerance = 0.14f;
+    const int VisibilityHitCapacity = 64;
+    static readonly RaycastHit[] VisibilityHits = new RaycastHit[VisibilityHitCapacity];
 
     public static bool IsVisible(
         Camera camera,
@@ -19,11 +20,13 @@ public static class FireVisibilityUtility
             return false;
         }
 
-        return IsWorldPointVisible(
+        FireSpreadController spread = fire.GetComponent<FireSpreadController>();
+        return IsWorldPointVisibleInternal(
             camera,
-            GetObservationPoint(fire),
+            GetObservationPoint(fire, spread),
             fire.transform,
-            viewerRoot);
+            viewerRoot,
+            spread);
     }
 
     /// <summary>
@@ -55,21 +58,14 @@ public static class FireVisibilityUtility
         float tolerance = Mathf.Clamp(viewportTolerance, 0.01f, 0.5f);
         Vector3 basePosition = fire.transform.position;
         Vector3 sideOffset = camera.transform.right * Mathf.Min(radius * 0.6f, 1f);
-        Vector3[] observationPoints =
+        for (int i = 0; i < 8; i++)
         {
-            basePosition + Vector3.up * (height * 0.2f),
-            basePosition + Vector3.up * (height * 0.45f),
-            basePosition + Vector3.up * (height * 0.7f),
-            basePosition + Vector3.up * (height * 0.95f),
-            basePosition + Vector3.up * (height * 0.45f) - sideOffset,
-            basePosition + Vector3.up * (height * 0.45f) + sideOffset,
-            basePosition + Vector3.up * (height * 0.75f) - sideOffset,
-            basePosition + Vector3.up * (height * 0.75f) + sideOffset
-        };
-
-        for (int i = 0; i < observationPoints.Length; i++)
-        {
-            Vector3 viewportPoint = camera.WorldToViewportPoint(observationPoints[i]);
+            Vector3 observationPoint = GetAimObservationPoint(
+                i,
+                basePosition,
+                height,
+                sideOffset);
+            Vector3 viewportPoint = camera.WorldToViewportPoint(observationPoint);
             if (viewportPoint.z < camera.nearClipPlane ||
                 viewportPoint.z > camera.farClipPlane)
             {
@@ -84,11 +80,12 @@ public static class FireVisibilityUtility
                 continue;
             }
 
-            if (IsWorldPointVisible(
+            if (IsWorldPointVisibleInternal(
                     camera,
-                    observationPoints[i],
+                    observationPoint,
                     fire.transform,
-                    viewerRoot))
+                    viewerRoot,
+                    spread))
             {
                 return true;
             }
@@ -102,6 +99,24 @@ public static class FireVisibilityUtility
         Vector3 targetPoint,
         Transform targetRoot,
         Transform viewerRoot = null)
+    {
+        FireSpreadController targetSpread = targetRoot != null
+            ? targetRoot.GetComponent<FireSpreadController>()
+            : null;
+        return IsWorldPointVisibleInternal(
+            camera,
+            targetPoint,
+            targetRoot,
+            viewerRoot,
+            targetSpread);
+    }
+
+    static bool IsWorldPointVisibleInternal(
+        Camera camera,
+        Vector3 targetPoint,
+        Transform targetRoot,
+        Transform viewerRoot,
+        FireSpreadController targetSpread)
     {
         if (camera == null)
         {
@@ -125,20 +140,20 @@ public static class FireVisibilityUtility
             return true;
         }
 
-        RaycastHit[] hits = Physics.RaycastAll(
+        int hitCount = Physics.RaycastNonAlloc(
             origin,
             toTarget / distance,
+            VisibilityHits,
             distance,
             Physics.DefaultRaycastLayers,
             QueryTriggerInteraction.Ignore);
-        Array.Sort(hits, CompareHitDistance);
-        FireSpreadController targetSpread = targetRoot != null
-            ? targetRoot.GetComponent<FireSpreadController>()
-            : null;
 
-        for (int i = 0; i < hits.Length; i++)
+        float nearestDistance = Mathf.Infinity;
+        bool nearestIsTarget = false;
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider collider = hits[i].collider;
+            RaycastHit hit = VisibilityHits[i];
+            Collider collider = hit.collider;
             if (collider == null)
             {
                 continue;
@@ -150,31 +165,46 @@ public static class FireVisibilityUtility
                 continue;
             }
 
-            if (IsTransformWithin(hitTransform, targetRoot))
+            if (hit.distance >= nearestDistance)
             {
-                return true;
+                continue;
             }
 
-            // FireSpreadController keeps its navigation/collision volume as a
-            // separate root object so that extinguishing scale changes do not
-            // distort it. It still represents the target fire, not an obstacle.
-            if (targetSpread != null && targetSpread.IsFireCollider(collider))
-            {
-                return true;
-            }
-
-            return false;
+            nearestDistance = hit.distance;
+            nearestIsTarget = IsTransformWithin(hitTransform, targetRoot) ||
+                              (targetSpread != null &&
+                               targetSpread.IsFireCollider(collider));
         }
 
         // Particle-only fires often have no collider. With no obstacle before the
         // observation point, the fire is visible.
-        return true;
+        return float.IsInfinity(nearestDistance) || nearestIsTarget;
     }
 
-    static Vector3 GetObservationPoint(FireExtinguishable fire)
+    static Vector3 GetAimObservationPoint(
+        int index,
+        Vector3 basePosition,
+        float height,
+        Vector3 sideOffset)
+    {
+        switch (index)
+        {
+            case 0: return basePosition + Vector3.up * (height * 0.2f);
+            case 1: return basePosition + Vector3.up * (height * 0.45f);
+            case 2: return basePosition + Vector3.up * (height * 0.7f);
+            case 3: return basePosition + Vector3.up * (height * 0.95f);
+            case 4: return basePosition + Vector3.up * (height * 0.45f) - sideOffset;
+            case 5: return basePosition + Vector3.up * (height * 0.45f) + sideOffset;
+            case 6: return basePosition + Vector3.up * (height * 0.75f) - sideOffset;
+            default: return basePosition + Vector3.up * (height * 0.75f) + sideOffset;
+        }
+    }
+
+    static Vector3 GetObservationPoint(
+        FireExtinguishable fire,
+        FireSpreadController spread)
     {
         float height = 0.5f;
-        FireSpreadController spread = fire.GetComponent<FireSpreadController>();
         if (spread != null)
         {
             height = Mathf.Max(0.25f, spread.CurrentHeight * 0.5f);
@@ -189,8 +219,4 @@ public static class FireVisibilityUtility
                (candidate == root || candidate.IsChildOf(root));
     }
 
-    static int CompareHitDistance(RaycastHit left, RaycastHit right)
-    {
-        return left.distance.CompareTo(right.distance);
-    }
 }
