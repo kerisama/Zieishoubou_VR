@@ -181,6 +181,7 @@ public sealed class TitleSceneController : MonoBehaviour
     Button scenarioLoadButton;
     Button quitButton;
     Button vrTurnStyleButton;
+    Button vrFrameRateButton;
     Button singleButton;
     Button multiButton;
     Button modeSelectReturnButton;
@@ -372,6 +373,15 @@ public sealed class TitleSceneController : MonoBehaviour
         vrTurnStyleButton.transform.SetSiblingIndex(quitButton.transform.GetSiblingIndex());
         vrTurnStyleButton.gameObject.SetActive(VRRuntime.UseVRControls);
 
+        // デバッグ用：左手のパネルに現在のフレームレートを出すかどうか。視点回転の下、終了の上に置く。
+        vrFrameRateButton = CloneButton(
+            quitButton,
+            quitButton.transform.parent,
+            "VRFrameRate",
+            GetVRFrameRateLabel());
+        vrFrameRateButton.transform.SetSiblingIndex(quitButton.transform.GetSiblingIndex());
+        vrFrameRateButton.gameObject.SetActive(VRRuntime.UseVRControls);
+
         // TitlePanel内のColumnが非アクティブで保存されていても表示できるようにする。
         titleStartButton.transform.parent.gameObject.SetActive(true);
         CreateOrConnectLoadedScenarioText();
@@ -471,6 +481,7 @@ public sealed class TitleSceneController : MonoBehaviour
             SetButtonAction(scenarioLoadButton, LoadScenarioFromTitle);
         }
         SetButtonAction(vrTurnStyleButton, ToggleVRTurnStyle);
+        SetButtonAction(vrFrameRateButton, ToggleVRFrameRate);
         SetButtonAction(quitButton, QuitGame);
 
         SetButtonAction(singleButton, SelectSingle);
@@ -509,6 +520,11 @@ public sealed class TitleSceneController : MonoBehaviour
         if (vrTurnStyleButton != null && vrTurnStyleButton.gameObject.activeSelf != showVRSettings)
         {
             vrTurnStyleButton.gameObject.SetActive(showVRSettings);
+        }
+
+        if (vrFrameRateButton != null && vrFrameRateButton.gameObject.activeSelf != showVRSettings)
+        {
+            vrFrameRateButton.gameObject.SetActive(showVRSettings);
         }
     }
 
@@ -1402,6 +1418,27 @@ public sealed class TitleSceneController : MonoBehaviour
         return VRComfortSettings.Turn == VRComfortSettings.TurnStyle.Smooth
             ? "VRの視点回転：滑らか"
             : "VRの視点回転：段階式";
+    }
+
+    /// <summary>デバッグ用：左手のパネルに現在のフレームレートを出すかどうかを切り替える。</summary>
+    public void ToggleVRFrameRate()
+    {
+        VRDebugSettings.ShowFrameRate = !VRDebugSettings.ShowFrameRate;
+
+        TMP_Text label = vrFrameRateButton != null
+            ? vrFrameRateButton.GetComponentInChildren<TMP_Text>(true)
+            : null;
+        if (label != null)
+        {
+            label.text = GetVRFrameRateLabel();
+        }
+    }
+
+    static string GetVRFrameRateLabel()
+    {
+        return VRDebugSettings.ShowFrameRate
+            ? "FPS表示（デバッグ）：オン"
+            : "FPS表示（デバッグ）：オフ";
     }
 
     void LoadGameScene()

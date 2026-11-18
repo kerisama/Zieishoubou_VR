@@ -2,11 +2,13 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.XR;
 
 /// <summary>
 /// XR 動作中、訓練中の HUD（経過時間・火災状況・今やること）や、マップ確認（下見）中の案内を、
 /// 左手コントローラーのすぐ上に浮かぶ小さなパネルへ表示する。パネルは左手に追従し、常に顔の方を向くので、
 /// 左手を持ち上げればいつでも状況と次の行動を確かめられる。
+/// デバッグ用の設定（VRDebugSettings.ShowFrameRate）がオンなら、パネルの一番上に現在のフレームレートも出す。
 /// 表示している間、VRHud（視野内のパネル）は HUD を出さない。左手の追跡が途切れている間などは
 /// VRHud 側に表示される。キーパッドなど選んで押す UI が出ている間は、その UI に重ならないよう隠す。
 /// </summary>
@@ -29,10 +31,26 @@ public sealed class VRLeftHandHud : MonoBehaviour
     static readonly Color BackgroundColor = new Color(0f, 0f, 0f, 0.62f);
     static readonly Color DividerColor = new Color(1f, 1f, 1f, 0.3f);
 
+    // フレームレート（デバッグ表示）。この間隔で数えたフレーム数から平均を出し、表示を書き換える。
+    const float FrameRateFontSize = 28f;
+    const float FrameRateSampleSeconds = 0.5f;
+    // ディスプレイのリフレッシュレートに対して、95% 以上なら緑、80% 以上なら黄、それより下なら赤。
+    const float FrameRateGoodRatio = 0.95f;
+    const float FrameRateWarnRatio = 0.8f;
+    static readonly Color FrameRateGoodColor = new Color(0.55f, 1f, 0.55f);
+    static readonly Color FrameRateWarnColor = new Color(1f, 0.85f, 0.3f);
+    static readonly Color FrameRateBadColor = new Color(1f, 0.45f, 0.4f);
+    static readonly List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
+
     static VRLeftHandHud instance;
 
     GameSceneUIController controller;
     Canvas canvas;
+    TextMeshProUGUI frameRateRow;
+    int frameRateSampleFrames;
+    float frameRateSampleSeconds;
+    string frameRateText;
+    Color frameRateColor = Color.white;
     TextMeshProUGUI timeRow;
     TextMeshProUGUI situationRow;
     GameObject divider;
@@ -77,6 +95,9 @@ public sealed class VRLeftHandHud : MonoBehaviour
 
     void LateUpdate()
     {
+        // パネルを隠している間も数えておき、左手を上げたらすぐ正しい値を出せるようにする。
+        SampleFrameRate();
+
         VRPlayerRig rig = VRPlayerRig.Active;
         Transform hand = rig != null ? rig.LeftController : null;
         Camera head = rig != null ? rig.HeadCamera : null;
@@ -178,7 +199,8 @@ public sealed class VRLeftHandHud : MonoBehaviour
         layout.childForceExpandHeight = false;
         panelObject.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-        // 上から経過時間・火災状況、区切り線、やること。
+        // 上からフレームレート（デバッグ表示）、経過時間・火災状況、区切り線、やること。
+        frameRateRow = CreateRow(panel, "FrameRate", FrameRateFontSize);
         timeRow = CreateRow(panel, "Time", StatusFontSize);
         situationRow = CreateRow(panel, "Situation", StatusFontSize);
         divider = CreateDivider(panel);
@@ -226,6 +248,8 @@ public sealed class VRLeftHandHud : MonoBehaviour
         {
             MirrorReconTexts(hudPanel, ref fontChanged);
         }
+
+        ShowFrameRate(ref fontChanged);
 
         if (fontChanged)
         {
@@ -293,6 +317,89 @@ public sealed class VRLeftHandHud : MonoBehaviour
 
         row.color = style.color;
         return true;
+    }
+
+    /// <summary>
+    /// フレーム数と経過時間（実時間）を数え、FrameRateSampleSeconds ごとに平均のフレームレートと
+    /// 1 フレームの時間を表示用の文字にする。設定がオフの間は数えない。
+    /// </summary>
+    void SampleFrameRate()
+    {
+        if (!VRDebugSettings.ShowFrameRate)
+        {
+            frameRateSampleFrames = 0;
+            frameRateSampleSeconds = 0f;
+            frameRateText = null;
+            return;
+        }
+
+        frameRateSampleFrames++;
+        frameRateSampleSeconds += Time.unscaledDeltaTime;
+        if (frameRateSampleSeconds < FrameRateSampleSeconds)
+        {
+            return;
+        }
+
+        float fps = frameRateSampleFrames / frameRateSampleSeconds;
+        float frameMilliseconds = frameRateSampleSeconds * 1000f / frameRateSampleFrames;
+        frameRateSampleFrames = 0;
+        frameRateSampleSeconds = 0f;
+
+        float refreshRate = GetDisplayRefreshRate();
+        if (refreshRate > 0f)
+        {
+            frameRateText = "FPS " + fps.ToString("F0") + " / " + refreshRate.ToString("F0") + "Hz  " +
+                            frameMilliseconds.ToString("F1") + "ms";
+            frameRateColor = fps >= refreshRate * FrameRateGoodRatio ? FrameRateGoodColor
+                : fps >= refreshRate * FrameRateWarnRatio ? FrameRateWarnColor
+                : FrameRateBadColor;
+        }
+        else
+        {
+            frameRateText = "FPS " + fps.ToString("F0") + "  " + frameMilliseconds.ToString("F1") + "ms";
+            frameRateColor = Color.white;
+        }
+    }
+
+    /// <summary>動作中の XR ディスプレイのリフレッシュレート（Hz）。取得できなければ 0。</summary>
+    static float GetDisplayRefreshRate()
+    {
+        displays.Clear();
+        SubsystemManager.GetSubsystems(displays);
+        foreach (XRDisplaySubsystem display in displays)
+        {
+            if (display.running && display.TryGetDisplayRefreshRate(out float refreshRate) && refreshRate > 0f)
+            {
+                return refreshRate;
+            }
+        }
+
+        return 0f;
+    }
+
+    /// <summary>フレームレートの行を表示する。フォントは HUD の文字に合わせ、色はフレームレートの良し悪しで変える。</summary>
+    void ShowFrameRate(ref bool fontChanged)
+    {
+        bool show = VRDebugSettings.ShowFrameRate && frameRateText != null;
+        SetActive(frameRateRow.gameObject, show);
+        if (!show)
+        {
+            return;
+        }
+
+        TMP_Text style = controller.TimeDisplay != null ? controller.TimeDisplay : controller.ToDo;
+        if (style != null && frameRateRow.font != style.font)
+        {
+            frameRateRow.font = style.font;
+            fontChanged = true;
+        }
+
+        if (frameRateRow.text != frameRateText)
+        {
+            frameRateRow.text = frameRateText;
+        }
+
+        frameRateRow.color = frameRateColor;
     }
 
     static bool HasText(TMP_Text text) => text != null && !string.IsNullOrWhiteSpace(text.text);

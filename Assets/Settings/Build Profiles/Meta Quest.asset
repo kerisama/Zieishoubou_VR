@@ -825,10 +825,10 @@ MonoBehaviour:
   m_Script: {fileID: 15010, guid: 0000000000000000e000000000000000, type: 0}
   m_Name: Quality Settings
   m_EditorClassIdentifier: UnityEditor.dll::UnityEditor.Build.Profile.BuildProfileQualitySettings
-  m_DefaultQualityLevel: Meta Quest (Build Profile)
+  m_DefaultQualityLevel: Quest2_Low
   m_QualityLevels:
-  - Mobile
-  - Meta Quest (Build Profile)
+  - Quest2_Low
+  - Quest3_High
 --- !u!114 &7345547716463433030
 MonoBehaviour:
   m_ObjectHideFlags: 3

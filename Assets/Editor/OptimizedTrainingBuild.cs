@@ -71,7 +71,8 @@ public static class OptimizedTrainingBuild
         int restoreQualityLevel = QualitySettings.GetQualityLevel();
         try
         {
-            SelectQuality("Mobile", "Meta Quest (Build Profile)");
+            // 実機では QuestQualitySelector が機種ごとに Quest3_High / Quest2_Low を選ぶ。ここは軽い方を既定にする。
+            SelectQuality("Quest2_Low", "Mobile");
             EditorUserBuildSettings.buildAppBundle = false;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
             QuestOpenXRFeatureGuard.EnsureAndroidFeaturesEnabled();
